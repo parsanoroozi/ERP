@@ -55,8 +55,8 @@ export default function Dashboard() {
             <Stat label="موجودی بانکی" value={d.bank} icon={<BankOutlined />} onClick={() => nav('/treasury')} />
             <Stat label="صندوق و تنخواه" value={d.cash} icon={<WalletOutlined />} onClick={() => nav('/treasury')} />
             <Stat label="چک‌های دریافتی" value={d.receivedChecks} icon={<CreditCardOutlined />} onClick={() => nav('/checks')} />
-            <Stat label="مطالبات از مشتریان" value={d.receivables} color="#255041" icon={<RiseOutlined />} onClick={() => nav('/reports?tab=receivables')} />
-            <Stat label="بدهی‌ها" value={d.payables} color="#a63d22" icon={<FallOutlined />} onClick={() => nav('/reports?tab=payables')} />
+            <Stat label="مطالبات از مشتریان" value={d.receivables} color="#014023" icon={<RiseOutlined />} onClick={() => nav('/reports?tab=receivables')} />
+            <Stat label="بدهی‌ها" value={d.payables} color="#d4050d" icon={<FallOutlined />} onClick={() => nav('/reports?tab=payables')} />
           </div>
           <div className="panel">
             <h2 className="panel-title">فروش و خرید ماهانه</h2>
@@ -73,7 +73,7 @@ export default function Dashboard() {
           <div className="panel">
             <h2 className="panel-title">طلب و بدهی</h2>
             <p className="panel-sub">مانده‌ها به ریال</p>
-            <Meters items={[{ label: 'مطالبات از مشتریان', value: d.receivables, color: SERIES[0] }, { label: 'بدهی‌ها', value: d.payables, color: SERIES[2] }, { label: 'مانده چک‌های پرداختی', value: d.issuedChecks, color: SERIES[1] }]} />
+            <Meters items={[{ label: 'مطالبات از مشتریان', value: d.receivables, color: SERIES[0] }, { label: 'بدهی‌ها', value: d.payables, color: '#d4050d' }, { label: 'مانده چک‌های پرداختی', value: d.issuedChecks, color: SERIES[1] }]} />
           </div>
         </div>
       </div>

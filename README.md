@@ -44,12 +44,47 @@ scripts/build.sh
 java -Dfile.encoding=UTF-8 -jar erp-backend-1.0.0.jar
 ```
 
-متغیرهای محیطی لازم در `.env.example` آمده‌اند. روی سرور `ERP_JWT_SECRET` و `ERP_DB_PASSWORD` را حتماً مقدار تازه بدهید و جلوی برنامه HTTPS بگذارید (مثلاً nginx).
+متغیرهای محیطی لازم در `.env.example` آمده‌اند. روی سرور `ERP_PRODUCTION=true` را فعال کنید؛ با این تنظیم، اگر `ERP_JWT_SECRET`، `ERP_DB_PASSWORD`، `ERP_INITIAL_ADMIN_PASSWORD` یا `ERP_CORS` هنوز مقدار توسعه را داشته باشند، برنامه اصلاً بالا نمی‌آید. `ERP_UPLOAD_DIR` را هم مسیر کامل بدهید.
 
-کارفرما پشتیبان‌گیری ندارد، پس `scripts/backup.sh` را روی سرور زمان‌بندی کنید:
+### HTTPS
+
+نمونه‌ی تنظیم nginx در `deploy/nginx-erp.conf` است. نام دامنه و مسیر گواهی را عوض کنید و در `.env` این دو را فعال کنید تا برنامه فقط از nginx درخواست بگیرد و آدرس واقعی کاربر را برای محدودیت ورود ببیند:
+
+```
+ERP_BIND_ADDRESS=127.0.0.1
+ERP_FORWARD_HEADERS=native
+```
+
+### محدودیت ورود
+
+بعد از ۵ رمز اشتباه برای یک نام کاربری از یک آدرس، یا ۳۰ رمز اشتباه از یک آدرس، ورود از آن آدرس ۱۵ دقیقه بسته می‌شود. راه‌اندازی دوباره‌ی سرور شمارنده‌ها را صفر می‌کند. مقدارها در `application.yml` هستند.
+
+### پشتیبان‌گیری و بازیابی
+
+کارفرما پشتیبان‌گیری ندارد، پس این کار را هر شب زمان‌بندی کنید. پشتیبان روی همان دیسک سرور جلوی خرابی دیسک را نمی‌گیرد؛ `ERP_BACKUP_COPY_DIR` را روی دیسک یا ماشین دیگری بگذارید.
+
+لینوکس (`crontab -e`، ساعت ۲ بامداد):
+
+```
+0 2 * * * /opt/erp/scripts/backup.sh /var/backups/erp 30 >> /var/log/erp-backup.log 2>&1
+```
+
+ویندوز:
 
 ```bash
-scripts/backup.sh /var/backups/erp 30
+schtasks /Create /TN "ERP Backup" /SC DAILY /ST 02:00 /TR "\"C:\Program Files\Git\bin\bash.exe\" -c '/c/erp/scripts/backup.sh /d/erp-backups 30'"
+```
+
+ماهی یک بار ثابت کنید پشتیبان واقعاً برمی‌گردد. این اسکریپت جدیدترین پشتیبان را در یک دیتابیس موقت بازیابی و بررسی می‌کند و به دیتابیس اصلی دست نمی‌زند:
+
+```bash
+scripts/restore-drill.sh /var/backups/erp
+```
+
+بازیابی واقعی. اول سرور ERP را ببندید. دیتابیس فعلی پاک نمی‌شود و با نام `erp_before_<زمان>` می‌ماند:
+
+```bash
+scripts/restore.sh /var/backups/erp/erp-XXXX.dump erp --replace --uploads /var/backups/erp/uploads-XXXX.tar.gz /opt/erp/uploads
 ```
 
 ## ساختار کد

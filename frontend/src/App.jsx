@@ -98,7 +98,7 @@ function Shell({ user, logout }) {
             { key: 'out', icon: <LogoutOutlined />, label: 'خروج', onClick: logout },
           ] }}>
             <span className="user-chip">
-              <Avatar size={36} icon={<UserOutlined />} style={{ background: '#255041' }} />
+              <Avatar size={36} icon={<UserOutlined />} style={{ background: '#014023' }} />
               <span>{user.fullName}<small>{LABELS.role[user.role]}</small></span>
             </span>
           </Dropdown>

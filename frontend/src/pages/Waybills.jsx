@@ -139,7 +139,7 @@ function WaybillForm({ direction, open, onClose }) {
         </Space>
         <div className="section-title">جزئیات کالا</div>
         {direction === 'IN' ? <ReceiptLines lists={lists} /> : <IssueLines warehouseId={warehouseId} lists={lists} />}
-        {direction === 'IN' && <p style={{ color: '#4f3d2e', fontSize: 12.5 }}>عکس بار، بارنامه و خودرو را بعد از ثبت، در صفحه‌ی حواله پیوست کنید.</p>}
+        {direction === 'IN' && <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>عکس بار، بارنامه و خودرو را بعد از ثبت، در صفحه‌ی حواله پیوست کنید.</p>}
       </Form>
     </Drawer>
   )

@@ -1,5 +1,7 @@
 server:
   port: ${ERP_PORT:8080}
+  address: ${ERP_BIND_ADDRESS:0.0.0.0}
+  forward-headers-strategy: ${ERP_FORWARD_HEADERS:none}
 spring:
   config:
     import: optional:file:../.env[.properties],optional:file:./.env[.properties]
@@ -16,8 +18,11 @@ spring:
   jackson:
     default-property-inclusion: non_null
 erp:
+  production: ${ERP_PRODUCTION:false}
   jwt-secret: ${ERP_JWT_SECRET:}
   jwt-hours: 12
+  login-max-attempts: 5
+  login-lock-minutes: 15
   upload-dir: ${ERP_UPLOAD_DIR:./uploads}
   initial-admin-password: ${ERP_INITIAL_ADMIN_PASSWORD:}
   cors-origins: ${ERP_CORS:http://localhost:5173}

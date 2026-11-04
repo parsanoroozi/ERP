@@ -2,7 +2,7 @@ import { Tooltip } from 'antd'
 import { money, num } from '../lib/format.js'
 
 // Checked with the data-viz palette validator against the card surface; values always carry a text label too.
-export const SERIES = ['#1d7a56', '#c77a2e', '#8f4a10']
+export const SERIES = ['#06622f', '#019a4c', '#57cf8f']
 
 const millions = (v) => num(Number(v) / 1e6, 1)
 
@@ -46,7 +46,7 @@ export function Donut({ items, centerSub }) {
   return (
     <>
       <svg className="donut" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={items.map((i) => `${i.label} ${money(i.value)} ریال`).join('، ')}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eadfcc" strokeWidth="24" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#dfeae4" strokeWidth="24" />
         {total > 0 && items.map((item, i) => {
           const len = (Math.max(0, Number(item.value)) / total) * c
           const offset = used

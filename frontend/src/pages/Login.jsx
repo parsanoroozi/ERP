@@ -19,10 +19,10 @@ export default function Login({ onLogin }) {
     }
   }
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#153124', padding: 16 }}>
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#014023', padding: 16 }}>
       <Card style={{ width: 360, maxWidth: '100%' }}>
         <h1 style={{ fontSize: 20, margin: '0 0 4px' }}>سامانه ERP</h1>
-        <p style={{ color: '#4f3d2e', marginTop: 0 }}>برای ادامه وارد شوید</p>
+        <p style={{ color: '#4a4a4a', marginTop: 0 }}>برای ادامه وارد شوید</p>
         {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 12 }} />}
         <Form layout="vertical" onFinish={submit} requiredMark={false}>
           <Form.Item name="username" label="نام کاربری" rules={[{ required: true, message: 'نام کاربری را وارد کنید' }]}>

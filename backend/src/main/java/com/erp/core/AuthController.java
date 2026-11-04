@@ -4,6 +4,8 @@ import com.erp.common.ApiException;
 import com.erp.common.Db;
 import com.erp.security.Access;
 import com.erp.security.JwtService;
+import com.erp.security.LoginThrottle;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,15 +28,26 @@ public class AuthController {
     private final Db db;
     private final JwtService jwt;
     private final PasswordEncoder encoder;
+    private final LoginThrottle throttle;
 
     public record Login(String username, String password) {}
     public record PasswordChange(String current, String next) {}
 
+    /** Compared against when the username doesn't exist, so response time doesn't reveal which usernames are real. */
+    private static final String NO_USER_HASH = "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWhZ6OyY4sCwV2eF1ObH4E6Sg7yK";
+
     @PostMapping("/auth/login")
-    public Map<String, Object> login(@RequestBody Login in) {
+    public Map<String, Object> login(@RequestBody Login in, HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        throttle.check(in.username(), ip);
         var user = db.find("SELECT * FROM app_user WHERE username = :u AND active", "u", in.username());
-        if (user.isEmpty() || in.password() == null || !encoder.matches(in.password(), (String) user.get().get("passwordHash")))
+        String hash = user.isPresent() ? (String) user.get().get("passwordHash") : NO_USER_HASH;
+        boolean matches = encoder.matches(in.password() == null ? "" : in.password(), hash);
+        if (user.isEmpty() || !matches) {
+            throttle.failed(in.username(), ip);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "نام کاربری یا رمز عبور اشتباه است");
+        }
+        throttle.succeeded(in.username(), ip);
         return Map.of("token", jwt.issue(in.username(), (String) user.get().get("role")), "user", me(user.get()));
     }
 

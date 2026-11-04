@@ -102,7 +102,7 @@ function WaybillInvoiceForm({ kind, open, onClose, correcting }) {
               <Form.Item name="description" label="توضیحات"><Input style={{ width: 260 }} /></Form.Item>
             </Space>
             <div style={{ fontWeight: 700 }}>جمع ردیف‌ها: {money(subtotal)} {currency && currency !== 'IRR' ? currency : 'ریال'}</div>
-            {!isSale && Number(waybill.transportCost) > 0 && <div style={{ color: '#4f3d2e', fontSize: 12.5 }}>هزینه‌ی حمل {money(waybill.transportCost)} ریال به نسبت وزن روی بهای کالا می‌نشیند.</div>}
+            {!isSale && Number(waybill.transportCost) > 0 && <div style={{ color: '#4a4a4a', fontSize: 12.5 }}>هزینه‌ی حمل {money(waybill.transportCost)} ریال به نسبت وزن روی بهای کالا می‌نشیند.</div>}
           </>
         )}
       </Form>
@@ -211,7 +211,7 @@ function PayModal({ invoice, onClose }) {
           ? <Form.Item name="cashBoxId" label="صندوق" rules={[{ required: true, message: 'الزامی' }]}><SelectBox options={boxes} /></Form.Item>
           : <Form.Item name="bankAccountId" label="حساب بانکی" rules={[{ required: true, message: 'الزامی' }]}><SelectBox options={banks} /></Form.Item>}
       </Form>
-      <p style={{ color: '#4f3d2e', fontSize: 12.5 }}>برای تسویه با چک از صفحه‌ی «مدیریت چک» اقدام کنید.</p>
+      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>برای تسویه با چک از صفحه‌ی «مدیریت چک» اقدام کنید.</p>
     </Modal>
   )
 }
@@ -235,7 +235,7 @@ function FinalizeModal({ invoice, onClose }) {
           </div>
         ))}
       </Form>
-      <p style={{ color: '#4f3d2e', fontSize: 12.5 }}>اختلاف به حساب تأمین‌کننده می‌رود و قیمت تمام‌شده‌ی همه‌ی تولیدهایی که از این بار استفاده کرده‌اند دوباره حساب می‌شود.</p>
+      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>اختلاف به حساب تأمین‌کننده می‌رود و قیمت تمام‌شده‌ی همه‌ی تولیدهایی که از این بار استفاده کرده‌اند دوباره حساب می‌شود.</p>
     </Modal>
   )
 }

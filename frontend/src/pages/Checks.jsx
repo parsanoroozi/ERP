@@ -81,7 +81,7 @@ function StatusModal({ check, onClose }) {
             </Form.Item>
           </>
         )}
-        {status === 'BOUNCED' && <p style={{ color: '#a63d22', fontSize: 12.5 }}>مبلغ دوباره به بدهی طرف حساب اضافه و پرداخت فاکتور مرتبط باطل می‌شود.</p>}
+        {status === 'BOUNCED' && <p style={{ color: '#d4050d', fontSize: 12.5 }}>مبلغ دوباره به بدهی طرف حساب اضافه و پرداخت فاکتور مرتبط باطل می‌شود.</p>}
         <Form.Item name="note" label="توضیحات"><Input /></Form.Item>
       </Form>
     </Modal>

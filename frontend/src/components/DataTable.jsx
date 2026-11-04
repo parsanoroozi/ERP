@@ -80,7 +80,7 @@ export default function DataTable({ title, columns, rows, loading, onReload, ext
         {onReload && <Button icon={<ReloadOutlined />} onClick={onReload} aria-label="به‌روزرسانی" />}
         <Button icon={<FileExcelOutlined />} onClick={() => exportExcel(title || 'گزارش', columns, shown)}>اکسل</Button>
       </div>
-      <Table size="small" bordered rowKey={rowKey} childrenColumnName="__treeChildren" columns={antColumns} dataSource={shown} loading={loading} onRow={onRow} summary={summary} rowClassName={rowClassName}
+      <Table size="small" rowKey={rowKey} childrenColumnName="__treeChildren" columns={antColumns} dataSource={shown} loading={loading} onRow={onRow} summary={summary} rowClassName={rowClassName}
         expandable={expandable} scroll={{ x: 'max-content' }} pagination={{ pageSize, showSizeChanger: true, hideOnSinglePage: true, showTotal: (t) => `${faDigits(t)} ردیف` }} />
     </div>
   )

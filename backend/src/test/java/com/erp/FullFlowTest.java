@@ -447,4 +447,23 @@ class FullFlowTest {
         assertThat(mvc.perform(multipart(url).file(file).header("Authorization", "Bearer " + admin)).andReturn().getResponse().getStatus()).isEqualTo(400);
         assertThat(get(url).size()).isEqualTo(10);
     }
+
+    @Test @Order(12)
+    void repeatedWrongPasswordsBlockLogin() throws Exception {
+        for (int i = 0; i < 5; i++) call(post0("/api/auth/login"), null, m("username", "hesab", "password", "wrong"), 401);
+        // Even the right password is refused now, and an unknown username fails the same way as a wrong password.
+        call(post0("/api/auth/login"), null, m("username", "hesab", "password", "account-pass-1"), 429);
+        call(post0("/api/auth/login"), null, m("username", "nobody", "password", "wrong"), 401);
+        // Other people in the same office can still sign in.
+        call(post0("/api/auth/login"), null, m("username", "kian", "password", "test-password-1"), 200);
+    }
+
+    @Test @Order(13)
+    void pagesCarrySecurityHeaders() throws Exception {
+        var res = mvc.perform(get0("/index.html")).andReturn().getResponse();
+        assertThat(res.getHeader("Content-Security-Policy")).contains("script-src 'self'").contains("frame-ancestors 'none'");
+        assertThat(res.getHeader("X-Frame-Options")).isEqualTo("DENY");
+        assertThat(res.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(res.getHeader("Referrer-Policy")).isEqualTo("same-origin");
+    }
 }
