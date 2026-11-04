@@ -1,0 +1,309 @@
+package com.erp.hr;
+
+import com.erp.accounting.Posting;
+import com.erp.accounting.TreasuryController;
+import com.erp.common.*;
+import com.erp.core.Settings;
+import com.erp.security.Access;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Monthly payroll. All legal figures sit in payroll_config per Jalali year, because the client's formula document is still pending.
+ * A run stays a draft that can be recalculated until it is finalized, which posts the voucher and marks advances as deducted.
+ */
+@RestController
+@RequestMapping("/api/payroll")
+@RequiredArgsConstructor
+@PreAuthorize(Access.FINANCE)
+public class PayrollController {
+    private static final Set<String> CONFIG_COLS = Set.of("monthly_hours", "overtime_factor", "holiday_factor", "housing_allowance", "food_allowance", "child_allowance",
+            "insurance_employee_rate", "insurance_employer_rate", "insurance_ceiling", "lunch_per_day", "tax_exempt_monthly", "tax_brackets");
+
+    private final Db db;
+    private final Settings settings;
+    private final Posting posting;
+    private final PersonnelController personnel;
+    private final TreasuryController treasury;
+    private final ObjectMapper json;
+
+    @GetMapping("/config")
+    public List<Map<String, Object>> configs() {
+        return db.list("SELECT * FROM payroll_config ORDER BY jalali_year DESC");
+    }
+
+    /** Saving by hand clears the provisional mark. */
+    @PutMapping("/config/{year}")
+    @PreAuthorize(Access.ADMIN)
+    @Transactional
+    public void saveConfig(@PathVariable int year, @RequestBody Map<String, Object> in) {
+        db.exec("INSERT INTO payroll_config(jalali_year) VALUES (:y) ON CONFLICT DO NOTHING", "y", year);
+        StringBuilder set = new StringBuilder("provisional = FALSE");
+        Map<String, Object> p = new HashMap<>(Map.of("y", year));
+        in.forEach((k, v) -> {
+            String c = Db.snake(k);
+            if (CONFIG_COLS.contains(c)) {
+                set.append(", ").append(c).append(" = :").append(c);
+                p.put(c, "tax_brackets".equals(c) && !(v instanceof String) ? writeJson(v) : v);
+            }
+        });
+        Object[] kv = p.entrySet().stream().flatMap(e -> java.util.stream.Stream.of(e.getKey(), e.getValue())).toArray();
+        db.exec("UPDATE payroll_config SET " + set + " WHERE jalali_year = :y", kv);
+        db.audit("UPDATE", "payroll_config", year, in);
+    }
+
+    private String writeJson(Object v) {
+        try { return json.writeValueAsString(v); } catch (Exception e) { throw ApiException.bad("جدول مالیات معتبر نیست"); }
+    }
+
+    @GetMapping("/runs")
+    public List<Map<String, Object>> runs() {
+        return db.list("""
+                SELECT r.*, (SELECT count(*) FROM payroll_item i WHERE i.run_id = r.id) AS employees, (SELECT COALESCE(SUM(i.net), 0) FROM payroll_item i WHERE i.run_id = r.id) AS total_net,
+                       (SELECT COALESCE(SUM(i.gross), 0) FROM payroll_item i WHERE i.run_id = r.id) AS total_gross, v.number AS voucher_number
+                FROM payroll_run r LEFT JOIN voucher v ON v.id = r.voucher_id ORDER BY r.jalali_year DESC, r.jalali_month DESC""");
+    }
+
+    private static final String ITEM_SQL = """
+            SELECT i.*, e.code, e.first_name || ' ' || e.last_name AS full_name, e.national_code, e.account_number, e.sheba, e.bank_name, e.insurance_number, e.position, e.father_name, e.hire_date, b.name AS branch_name
+            FROM payroll_item i JOIN employee e ON e.id = i.employee_id LEFT JOIN branch b ON b.id = i.branch_id""";
+
+    @GetMapping("/runs/{id}")
+    public Map<String, Object> run(@PathVariable long id) {
+        var r = db.byId("payroll_run", id);
+        r.put("items", db.list(ITEM_SQL + " WHERE i.run_id = :r ORDER BY e.id", "r", id));
+        return r;
+    }
+
+    @GetMapping("/items/{id}")
+    public Map<String, Object> item(@PathVariable long id) {
+        var i = db.one(ITEM_SQL + " WHERE i.id = :id", "id", id);
+        var r = db.byId("payroll_run", i.get("runId"));
+        i.put("jalaliYear", r.get("jalaliYear"));
+        i.put("jalaliMonth", r.get("jalaliMonth"));
+        return i;
+    }
+
+    /** Creates the month's draft, or recalculates it from current attendance and settings. */
+    @PostMapping("/runs")
+    @Transactional
+    public Result calculate(@RequestBody Map<String, Object> in) {
+        int year = Vals.intv(in.get("year")), month = Vals.intv(in.get("month"));
+        if (month < 1 || month > 12 || year < 1300) throw ApiException.bad("ماه و سال معتبر نیست");
+        var config = db.find("SELECT * FROM payroll_config WHERE jalali_year = :y", "y", year)
+                .orElseThrow(() -> ApiException.bad("تنظیمات حقوق سال " + year + " ثبت نشده است"));
+        var existing = db.find("SELECT * FROM payroll_run WHERE jalali_year = :y AND jalali_month = :m", "y", year, "m", month);
+        long runId;
+        if (existing.isPresent()) {
+            if ("FINAL".equals(existing.get().get("status"))) throw ApiException.conflict("حقوق این ماه قطعی شده و قابل محاسبه‌ی دوباره نیست");
+            runId = Vals.lng(existing.get().get("id"));
+            db.exec("DELETE FROM payroll_item WHERE run_id = :r", "r", runId);
+        } else {
+            runId = db.insert("payroll_run", "jalali_year", year, "jalali_month", month, "created_by", Db.currentUser());
+        }
+        List<String> warnings = new ArrayList<>();
+        if (Vals.bool(config.get("provisional"))) warnings.add("اعداد قانونی این سال هنوز موقت است؛ داکومنت فرمول‌ها را در تنظیمات حقوق وارد کنید");
+        for (var e : db.list("SELECT * FROM employee WHERE active OR left_date >= :f", "f", Jalali.toGregorian(year, month, 1))) {
+            calculateItem(runId, e, year, month, config, warnings);
+        }
+        return Result.of(runId, warnings);
+    }
+
+    private void calculateItem(long runId, Map<String, Object> e, int year, int month, Map<String, Object> cfg, List<String> warnings) {
+        long empId = Vals.lng(e.get("id"));
+        int monthDays = Jalali.monthLength(year, month);
+        LocalDate first = Jalali.toGregorian(year, month, 1), last = first.plusDays(monthDays - 1);
+        LocalDate hire = Vals.date(e.get("hireDate")), left = Vals.date(e.get("leftDate"));
+        LocalDate start = hire != null && hire.isAfter(first) ? hire : first;
+        LocalDate end = left != null && left.isBefore(last) ? left : last;
+        if (start.isAfter(end)) return;
+        int employedDays = (int) (end.toEpochDay() - start.toEpochDay()) + 1;
+        BigDecimal fraction = BigDecimal.valueOf(employedDays).divide(BigDecimal.valueOf(monthDays), 8, RoundingMode.HALF_UP);
+
+        Map<LocalDate, Map<String, Object>> days = new HashMap<>();
+        db.list("SELECT * FROM attendance WHERE employee_id = :e AND day BETWEEN :a AND :b", "e", empId, "a", start, "b", end).forEach(r -> days.put(Vals.date(r.get("day")), r));
+        int expected = 0, worked = 0, overtime = 0, shortage = 0, leave = 0, present = 0, unpaidLeave = 0;
+        boolean sickPaid = settings.flag("leave.sick_paid");
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            int exp = personnel.expectedMinutes(e.get("shiftId"), d);
+            expected += exp;
+            var a = days.get(d);
+            int dayLeave = leaveMinutes(empId, d, exp);
+            if (a != null) {
+                int w = Vals.intv(a.get("workedMinutes"));
+                worked += w;
+                overtime += Math.max(0, w - exp);
+                shortage += Math.max(0, exp - w - dayLeave);
+                if (w > 0) present++;
+            } else {
+                // No attendance row on a working day means absence, unless leave covers it.
+                shortage += Math.max(0, exp - dayLeave);
+            }
+            leave += dayLeave;
+            if (!sickPaid) unpaidLeave += sickMinutes(empId, d, exp);
+        }
+        shortage += unpaidLeave;
+
+        BigDecimal base = rial(Vals.dec(e.get("baseSalary")).multiply(fraction));
+        BigDecimal hours = Vals.dec(cfg.get("monthlyHours"));
+        BigDecimal hourly = hours.signum() == 0 ? BigDecimal.ZERO : Vals.dec(e.get("baseSalary")).divide(hours, 4, RoundingMode.HALF_UP);
+        BigDecimal housing = rial(Vals.dec(cfg.get("housingAllowance")).multiply(fraction));
+        BigDecimal food = rial(Vals.dec(cfg.get("foodAllowance")).multiply(fraction));
+        BigDecimal child = rial(Vals.dec(cfg.get("childAllowance")).multiply(BigDecimal.valueOf(Vals.intv(e.get("children")))).multiply(fraction));
+        BigDecimal otAmount = rial(perMinutes(hourly, overtime).multiply(Vals.dec(cfg.get("overtimeFactor"))));
+        BigDecimal shortAmount = rial(perMinutes(hourly, shortage));
+
+        BigDecimal payout = BigDecimal.ZERO;
+        if (month == settings.integer("leave.payout_month")) {
+            int remaining = Vals.intv(personnel.leaveBalance(empId, new Jalali.YMD(year, month, monthDays)).get("remainingMinutes"));
+            if (remaining > 0) payout = rial(perMinutes(hourly, remaining));
+        }
+        BigDecimal gross = base.add(housing).add(food).add(child).add(otAmount).add(payout);
+
+        BigDecimal insEmp = BigDecimal.ZERO, insEr = BigDecimal.ZERO;
+        if (Vals.bool(e.get("insured"))) {
+            BigDecimal basis = base.add(housing).add(food).add(otAmount).subtract(shortAmount).max(BigDecimal.ZERO);
+            if (cfg.get("insuranceCeiling") != null) basis = basis.min(Vals.dec(cfg.get("insuranceCeiling")));
+            insEmp = rial(basis.multiply(Vals.dec(cfg.get("insuranceEmployeeRate"))));
+            insEr = rial(basis.multiply(Vals.dec(cfg.get("insuranceEmployerRate"))));
+        }
+        BigDecimal taxable = gross.subtract(shortAmount).subtract(insEmp).subtract(Vals.dec(cfg.get("taxExemptMonthly"))).max(BigDecimal.ZERO);
+        BigDecimal tax = rial(progressiveTax(taxable, (String) cfg.get("taxBrackets")));
+        BigDecimal lunch = rial(Vals.dec(cfg.get("lunchPerDay")).multiply(BigDecimal.valueOf(present)));
+        BigDecimal advance = db.dec("""
+                SELECT COALESCE(SUM(approved_amount), 0) FROM advance_request
+                WHERE employee_id = :e AND status = 'APPROVED' AND request_date <= :last AND (payroll_item_id IS NULL)""", "e", empId, "last", last);
+        BigDecimal net = gross.subtract(shortAmount).subtract(insEmp).subtract(tax).subtract(lunch).subtract(advance);
+        if (net.signum() < 0) warnings.add("خالص پرداختی " + e.get("firstName") + " " + e.get("lastName") + " منفی شد؛ مساعده یا کسورات از حقوق بیشتر است");
+
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("run_id", runId);
+        v.put("employee_id", empId);
+        v.put("branch_id", e.get("branchId"));
+        v.put("expected_minutes", expected);
+        v.put("worked_minutes", worked);
+        v.put("overtime_minutes", overtime);
+        v.put("shortage_minutes", shortage);
+        v.put("leave_minutes", leave);
+        v.put("result_minutes", worked + leave);
+        v.put("present_days", present);
+        v.put("base_salary", base);
+        v.put("housing", housing);
+        v.put("food", food);
+        v.put("child", child);
+        v.put("overtime_amount", otAmount);
+        v.put("leave_payout", payout);
+        v.put("gross", gross);
+        v.put("shortage_amount", shortAmount);
+        v.put("insurance_employee", insEmp);
+        v.put("insurance_employer", insEr);
+        v.put("tax", tax);
+        v.put("lunch", lunch);
+        v.put("advance", advance);
+        v.put("net", net);
+        db.insert("payroll_item", v);
+    }
+
+    private int leaveMinutes(long empId, LocalDate day, int expected) {
+        int total = 0;
+        for (var l : db.list("SELECT * FROM leave_request WHERE employee_id = :e AND status = 'APPROVED' AND from_date <= :d AND to_date >= :d", "e", empId, "d", day))
+            total += ((String) l.get("type")).endsWith("DAILY") ? expected : Vals.intv(l.get("effectiveMinutes"));
+        return Math.min(total, expected);
+    }
+
+    private int sickMinutes(long empId, LocalDate day, int expected) {
+        int total = 0;
+        for (var l : db.list("SELECT * FROM leave_request WHERE employee_id = :e AND status = 'APPROVED' AND type LIKE 'SICK%' AND from_date <= :d AND to_date >= :d", "e", empId, "d", day))
+            total += ((String) l.get("type")).endsWith("DAILY") ? expected : Vals.intv(l.get("effectiveMinutes"));
+        return Math.min(total, expected);
+    }
+
+    private static BigDecimal perMinutes(BigDecimal hourly, int minutes) {
+        return hourly.multiply(BigDecimal.valueOf(minutes)).divide(BigDecimal.valueOf(60), 4, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal rial(BigDecimal v) { return Vals.rial(v); }
+
+    /** Brackets are monthly, for example [{"upTo": 1000000, "rate": 0}, {"upTo": null, "rate": 0.1}]. */
+    private BigDecimal progressiveTax(BigDecimal taxable, String bracketsJson) {
+        try {
+            JsonNode brackets = json.readTree(bracketsJson == null ? "[]" : bracketsJson);
+            BigDecimal tax = BigDecimal.ZERO, lower = BigDecimal.ZERO;
+            for (JsonNode b : brackets) {
+                BigDecimal rate = b.path("rate").decimalValue();
+                boolean open = b.path("upTo").isNull() || b.path("upTo").isMissingNode();
+                BigDecimal upper = open ? taxable : b.path("upTo").decimalValue();
+                BigDecimal slice = taxable.min(upper).subtract(lower);
+                if (slice.signum() > 0) tax = tax.add(slice.multiply(rate));
+                if (open || taxable.compareTo(upper) <= 0) break;
+                lower = upper;
+            }
+            return tax;
+        } catch (Exception e) {
+            throw ApiException.bad("جدول مالیات در تنظیمات حقوق معتبر نیست");
+        }
+    }
+
+    /** Finalize: post the salary voucher (cost center by branch) and tie the deducted advances to this payroll. */
+    @PostMapping("/runs/{id}/finalize")
+    @Transactional
+    public Result finalizeRun(@PathVariable long id) {
+        var run = db.byId("payroll_run", id);
+        if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قبلاً قطعی شده است");
+        var items = db.list("SELECT i.*, b.name AS branch_name FROM payroll_item i LEFT JOIN branch b ON b.id = i.branch_id WHERE i.run_id = :r", "r", id);
+        if (items.isEmpty()) throw ApiException.bad("این حقوق هیچ ردیفی ندارد");
+        LocalDate last = Jalali.toGregorian(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth")), Jalali.monthLength(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth"))));
+        Map<Object, BigDecimal> byCenter = new LinkedHashMap<>();
+        BigDecimal net = BigDecimal.ZERO, ins = BigDecimal.ZERO, tax = BigDecimal.ZERO, advance = BigDecimal.ZERO, lunch = BigDecimal.ZERO;
+        for (var i : items) {
+            BigDecimal expense = Vals.dec(i.get("gross")).subtract(Vals.dec(i.get("shortageAmount"))).add(Vals.dec(i.get("insuranceEmployer")));
+            Long center = db.scalar(Long.class, "SELECT id FROM cost_center WHERE name = :n", "n", i.get("branchName"));
+            byCenter.merge(center == null ? "NONE" : center, expense, BigDecimal::add);
+            net = net.add(Vals.dec(i.get("net")));
+            ins = ins.add(Vals.dec(i.get("insuranceEmployee"))).add(Vals.dec(i.get("insuranceEmployer")));
+            tax = tax.add(Vals.dec(i.get("tax")));
+            advance = advance.add(Vals.dec(i.get("advance")));
+            lunch = lunch.add(Vals.dec(i.get("lunch")));
+        }
+        List<Posting.Line> lines = new ArrayList<>();
+        long salary = settings.account("salary_expense");
+        byCenter.forEach((c, amount) -> lines.add(Posting.Line.dr(salary, amount).center(c instanceof Long l ? l : null)));
+        // A negative net (advance larger than the month's pay) stays as a debit on the payable account.
+        if (net.signum() >= 0) lines.add(Posting.Line.cr(settings.account("salary_payable"), net));
+        else lines.add(Posting.Line.dr(settings.account("salary_payable"), net.negate()));
+        lines.add(Posting.Line.cr(settings.account("insurance_payable"), ins));
+        lines.add(Posting.Line.cr(settings.account("tax_payable"), tax));
+        lines.add(Posting.Line.cr(settings.account("employee_advance"), advance));
+        lines.add(Posting.Line.cr(settings.account("lunch_recovery"), lunch));
+        Long voucher = posting.auto(last, "payroll", id, "حقوق " + run.get("jalaliMonth") + "/" + run.get("jalaliYear"), lines);
+        db.update("payroll_run", id, "status", "FINAL", "voucher_id", voucher);
+        for (var i : items)
+            db.exec("UPDATE advance_request SET payroll_item_id = :p WHERE employee_id = :e AND status = 'APPROVED' AND request_date <= :last AND payroll_item_id IS NULL",
+                    "p", i.get("id"), "e", i.get("employeeId"), "last", last);
+        return Result.ok(id);
+    }
+
+    /** Pays the month's net from a box or bank in one move. */
+    @PostMapping("/runs/{id}/pay")
+    @Transactional
+    public Result pay(@PathVariable long id, @RequestBody Map<String, Object> in) {
+        var run = db.byId("payroll_run", id);
+        if (!"FINAL".equals(run.get("status"))) throw ApiException.bad("اول حقوق را قطعی کنید");
+        BigDecimal net = db.dec("SELECT COALESCE(SUM(net), 0) FROM payroll_item WHERE run_id = :r", "r", id);
+        if (!Vals.pos(net)) throw ApiException.bad("مبلغی برای پرداخت نیست");
+        LocalDate date = Vals.reqDate(in, "docDate");
+        var r = treasury.record(date, "OUT", Vals.lng(in.get("cashBoxId")), Vals.lng(in.get("bankAccountId")), net, "PAYROLL", null, null, null, null, null,
+                "پرداخت حقوق " + run.get("jalaliMonth") + "/" + run.get("jalaliYear"), Posting.Line.dr(settings.account("salary_payable"), net));
+        @SuppressWarnings("unchecked") List<String> w = (List<String>) r.get("warnings");
+        return Result.of(r.get("id"), w);
+    }
+}

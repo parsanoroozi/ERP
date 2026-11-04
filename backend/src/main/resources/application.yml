@@ -1,0 +1,23 @@
+server:
+  port: ${ERP_PORT:8080}
+spring:
+  config:
+    import: optional:file:../.env[.properties],optional:file:./.env[.properties]
+  datasource:
+    url: ${ERP_DB_URL:jdbc:postgresql://localhost:5544/erp?stringtype=unspecified}
+    username: ${ERP_DB_USER:erp}
+    password: ${ERP_DB_PASSWORD:erp}
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
+  jackson:
+    default-property-inclusion: non_null
+erp:
+  jwt-secret: ${ERP_JWT_SECRET:}
+  jwt-hours: 12
+  upload-dir: ${ERP_UPLOAD_DIR:./uploads}
+  initial-admin-password: ${ERP_INITIAL_ADMIN_PASSWORD:}
+  cors-origins: ${ERP_CORS:http://localhost:5173}
