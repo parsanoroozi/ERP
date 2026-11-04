@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Tag, Upload } from 'antd'
-import { DeleteOutlined, EditOutlined, PaperClipOutlined, PlusOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
+import { ClockCircleOutlined, DeleteOutlined, EditOutlined, InboxOutlined, PaperClipOutlined, PlusOutlined, PrinterOutlined, UploadOutlined, WalletOutlined } from '@ant-design/icons'
 import JDate from './JDate.jsx'
 import DataTable from './DataTable.jsx'
 import { api, openFile } from '../lib/api.js'
@@ -154,9 +154,12 @@ export function Attachments({ ownerType, ownerId, canUpload = true, canDelete = 
   )
 }
 
-export function Stat({ label, value, unit = 'ریال', onClick, color }) {
+const statIcon = (unit) => (unit === 'ریال' ? <WalletOutlined /> : unit === 'ساعت' ? <ClockCircleOutlined /> : <InboxOutlined />)
+
+export function Stat({ label, value, unit = 'ریال', onClick, color, icon }) {
   return (
     <div className={`stat${onClick ? ' link' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined}>
+      <div className="stat-icon">{icon || statIcon(unit)}</div>
       <div className="label">{label}</div>
       <div className="value" style={color ? { color } : undefined}>{num(value, 3)}<span className="unit">{unit}</span></div>
     </div>

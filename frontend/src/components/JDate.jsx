@@ -65,7 +65,7 @@ export default function JDate({ value, onChange, placeholder = '۱۴۰۵/۰۱/۰
       suffix={
         <Popover trigger="click" open={open} onOpenChange={setOpen} placement="bottomRight"
           content={<Calendar value={value} onPick={(iso) => { onChange?.(iso); setOpen(false) }} />}>
-          <CalendarOutlined style={{ color: '#5f6d65', cursor: 'pointer' }} aria-label="تقویم" />
+          <CalendarOutlined style={{ color: '#4f3d2e', cursor: 'pointer' }} aria-label="تقویم" />
         </Popover>
       } />
   )

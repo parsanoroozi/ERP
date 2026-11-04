@@ -1,8 +1,26 @@
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Card, Space, Table, Tag } from 'antd'
+import { BankOutlined, CreditCardOutlined, FallOutlined, RiseOutlined, SafetyCertificateOutlined, WalletOutlined } from '@ant-design/icons'
 import { useFetch, usePerm } from '../lib/hooks.js'
 import { Stat } from '../components/Fields.jsx'
-import { LABELS, jdate, money, num } from '../lib/format.js'
+import { Donut, Meters, MonthlyBars, SERIES } from '../components/Charts.jsx'
+import { LABELS, currentJalali, jdate, money, num, toJ } from '../lib/format.js'
+
+const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند']
+
+/** The last six Jalali months, oldest first, with sale and purchase totals. */
+function lastMonths(rows) {
+  const now = currentJalali()
+  const months = []
+  for (let back = 5; back >= 0; back--) {
+    const index = now.jy * 12 + now.jm - 1 - back
+    const jm = (index % 12) + 1
+    const key = `${Math.floor(index / 12)}/${String(jm).padStart(2, '0')}`
+    const total = (kind) => rows.filter((r) => r.kind === kind && toJ(r.docDate).startsWith(key)).reduce((s, r) => s + Number(r.total), 0)
+    months.push({ label: MONTHS[jm - 1], values: [total('SALE'), total('PURCHASE')] })
+  }
+  return months
+}
 
 export default function Dashboard() {
   const nav = useNavigate()
@@ -18,7 +36,6 @@ export default function Dashboard() {
   if (!d) return null
   return (
     <>
-      <h1 className="page-title">داشبورد حسابداری</h1>
       {(provisional.length > 0 || provisionalPayroll) && (
         <Alert type="warning" showIcon style={{ marginBottom: 14 }} className="provisional-note"
           message="بعضی فرمول‌ها هنوز موقت‌اند"
@@ -31,14 +48,34 @@ export default function Dashboard() {
         <Button onClick={() => nav('/vouchers')}>ثبت سند حسابداری</Button>
         <Button onClick={() => nav('/payroll')}>محاسبه حقوق</Button>
       </div>
-      <div className="cards">
-        <Stat label="موجودی کلی صندوق (نقد + بانک + چک دریافتی)" value={d.totalFunds} onClick={() => nav('/treasury')} />
-        <Stat label="موجودی بانکی" value={d.bank} onClick={() => nav('/treasury')} />
-        <Stat label="صندوق و تنخواه" value={d.cash} onClick={() => nav('/treasury')} />
-        <Stat label="چک‌های دریافتی" value={d.receivedChecks} onClick={() => nav('/checks')} />
-        <Stat label="مطالبات از مشتریان" value={d.receivables} color="#3d6a2b" onClick={() => nav('/reports?tab=receivables')} />
-        <Stat label="بدهی‌ها" value={d.payables} color="#b4472b" onClick={() => nav('/reports?tab=payables')} />
-        <Stat label="مانده چک‌های پرداختی" value={d.issuedChecks} color="#b4472b" onClick={() => nav('/checks')} />
+      <div className="dash">
+        <div className="dash-main">
+          <div className="cards">
+            <Stat label="موجودی کلی صندوق (نقد + بانک + چک دریافتی)" value={d.totalFunds} icon={<SafetyCertificateOutlined />} onClick={() => nav('/treasury')} />
+            <Stat label="موجودی بانکی" value={d.bank} icon={<BankOutlined />} onClick={() => nav('/treasury')} />
+            <Stat label="صندوق و تنخواه" value={d.cash} icon={<WalletOutlined />} onClick={() => nav('/treasury')} />
+            <Stat label="چک‌های دریافتی" value={d.receivedChecks} icon={<CreditCardOutlined />} onClick={() => nav('/checks')} />
+            <Stat label="مطالبات از مشتریان" value={d.receivables} color="#255041" icon={<RiseOutlined />} onClick={() => nav('/reports?tab=receivables')} />
+            <Stat label="بدهی‌ها" value={d.payables} color="#a63d22" icon={<FallOutlined />} onClick={() => nav('/reports?tab=payables')} />
+          </div>
+          <div className="panel">
+            <h2 className="panel-title">فروش و خرید ماهانه</h2>
+            <p className="panel-sub">جمع فاکتورهای فعال شش ماه اخیر، به میلیون ریال</p>
+            <MonthlyBars months={lastMonths(d.invoiceTotals || [])} names={['فروش', 'خرید']} />
+          </div>
+        </div>
+        <div className="dash-side">
+          <div className="panel">
+            <h2 className="panel-title">ترکیب موجودی</h2>
+            <p className="panel-sub">نقد، بانک و چک دریافتی</p>
+            <Donut centerSub="میلیون ریال" items={[{ label: 'موجودی بانکی', value: d.bank }, { label: 'صندوق و تنخواه', value: d.cash }, { label: 'چک‌های دریافتی', value: d.receivedChecks }]} />
+          </div>
+          <div className="panel">
+            <h2 className="panel-title">طلب و بدهی</h2>
+            <p className="panel-sub">مانده‌ها به ریال</p>
+            <Meters items={[{ label: 'مطالبات از مشتریان', value: d.receivables, color: SERIES[0] }, { label: 'بدهی‌ها', value: d.payables, color: SERIES[2] }, { label: 'مانده چک‌های پرداختی', value: d.issuedChecks, color: SERIES[1] }]} />
+          </div>
+        </div>
       </div>
       <Space direction="vertical" size={14} style={{ width: '100%' }}>
         <Card size="small" title="چک‌های نزدیک سررسید">

@@ -78,7 +78,6 @@ export default function Reports() {
   const tab = params.get('tab') || 'receivables'
   return (
     <>
-      <h1 className="page-title">گزارش‌ها</h1>
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k })} destroyInactiveTabPane items={[
         { key: 'receivables', label: 'مطالبات از مشتریان', children: <Debts url="/accounting/receivables" title="مطالبات از مشتریان" /> },
         { key: 'payables', label: 'بدهی‌ها', children: <Debts url="/accounting/payables" title="بدهی‌ها" /> },

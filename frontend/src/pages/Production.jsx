@@ -92,7 +92,7 @@ function CompleteForm({ run: production, onClose }) {
       <div className="cards">
         <Stat label="وزن ورودی" value={input} unit="کیلو" />
         <Stat label="جمع خروجی" value={total} unit="کیلو" />
-        <Stat label="اختلاف" value={diff} unit="کیلو" color={Math.abs(diff) > 1 ? '#b4472b' : '#3d6a2b'} />
+        <Stat label="اختلاف" value={diff} unit="کیلو" color={Math.abs(diff) > 1 ? '#a63d22' : '#255041'} />
       </div>
       {Math.abs(diff) > 1 && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="اختلاف وزن بیشتر از ۱ کیلو است. ثبت انجام می‌شود ولی هشدار می‌ماند." />}
       <Form form={form} layout="vertical">
@@ -122,7 +122,7 @@ function CompleteForm({ run: production, onClose }) {
             </>
           )}
         </Form.List>
-        <p style={{ color: '#5f6d65', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.</p>
+        <p style={{ color: '#4f3d2e', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.</p>
       </Form>
     </Drawer>
   )
@@ -201,7 +201,6 @@ export default function Production() {
   ]
   return (
     <>
-      <h1 className="page-title">تولید و قیمت تمام‌شده</h1>
       <DataTable title="تولید" columns={columns} rows={data} loading={loading} onReload={reload}
         extra={perm.stockWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>نوبت تولید جدید</Button>} />
       <StartForm open={startOpen} onClose={(id) => { setStartOpen(false); if (id) reload() }} />

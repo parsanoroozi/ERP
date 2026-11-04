@@ -160,6 +160,10 @@ public class AccountingController {
         out.put("boxes", boxes);
         out.put("banks", banks);
         out.put("dueChecks", dueChecks);
+        // Daily totals; the screen groups them into Jalali months.
+        out.put("invoiceTotals", db.list("""
+                SELECT doc_date, kind, SUM(total_rial) AS total FROM invoice
+                WHERE kind IN ('SALE','PURCHASE') AND status = 'ACTIVE' AND doc_date >= :d GROUP BY doc_date, kind""", "d", LocalDate.now().minusMonths(7)));
         out.put("provisionalPrices", db.dec("SELECT count(*) FROM invoice WHERE kind = 'PURCHASE' AND status = 'ACTIVE' AND NOT price_final"));
         return out;
     }

@@ -72,7 +72,6 @@ export default function QC() {
   ]
   return (
     <>
-      <h1 className="page-title">کنترل کیفیت</h1>
       <DataTable title="کنترل کیفیت" columns={columns} rows={data} loading={loading} onReload={reload}
         extra={perm.stockWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>ثبت کنترل کیفیت</Button>} />
       <QcForm open={open} onClose={(c) => { setOpen(false); if (c) reload() }} />

@@ -113,7 +113,6 @@ export default function Treasury() {
   const total = (data?.banks || []).reduce((s, b) => s + Number(b.balance), 0)
   return (
     <>
-      <h1 className="page-title">صندوق و بانک</h1>
       <div className="cards">
         <Stat label="موجودی همه‌ی بانک‌ها" value={total} />
         {(data?.banks || []).map((b) => <Stat key={b.id} label={`${b.bankName} ${b.accountNumber || ''}`} value={b.balance} onClick={() => setActive(`bank-${b.id}`)} />)}
@@ -123,7 +122,7 @@ export default function Treasury() {
         <Button type="primary" onClick={() => setTxOpen(true)}>ثبت دریافت یا پرداخت</Button>
         <Button onClick={() => setTransferOpen(true)}>انتقال وجه</Button>
       </Space>
-      {(data?.banks || []).length === 0 && <p style={{ color: '#5f6d65' }}>هنوز حساب بانکی تعریف نشده است. از «اطلاعات پایه» اضافه کنید.</p>}
+      {(data?.banks || []).length === 0 && <p style={{ color: '#4f3d2e' }}>هنوز حساب بانکی تعریف نشده است. از «اطلاعات پایه» اضافه کنید.</p>}
       <Tabs activeKey={current?.key} onChange={setActive} items={items.map((i) => ({ key: i.key, label: i.label }))} />
       {current && <Statement key={`${current.key}-${version}`} query={current.query} title={`گردش ${current.label}`} onChanged={changed} />}
       <TxForm open={txOpen} onClose={(c) => { setTxOpen(false); if (c) changed() }} />

@@ -81,7 +81,7 @@ function StatusModal({ check, onClose }) {
             </Form.Item>
           </>
         )}
-        {status === 'BOUNCED' && <p style={{ color: '#b4472b', fontSize: 12.5 }}>مبلغ دوباره به بدهی طرف حساب اضافه و پرداخت فاکتور مرتبط باطل می‌شود.</p>}
+        {status === 'BOUNCED' && <p style={{ color: '#a63d22', fontSize: 12.5 }}>مبلغ دوباره به بدهی طرف حساب اضافه و پرداخت فاکتور مرتبط باطل می‌شود.</p>}
         <Form.Item name="note" label="توضیحات"><Input /></Form.Item>
       </Form>
     </Modal>
@@ -157,7 +157,6 @@ export default function Checks() {
   ]
   return (
     <>
-      <h1 className="page-title">مدیریت چک</h1>
       <Tabs activeKey={direction} onChange={setDirection} items={[{ key: 'RECEIVED', label: 'چک‌های دریافتی' }, { key: 'ISSUED', label: 'چک‌های پرداختی' }]} />
       <DataTable title="چک‌ها" columns={columns} rows={data} loading={loading} onReload={reload}
         extra={<>

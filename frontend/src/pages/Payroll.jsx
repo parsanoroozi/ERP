@@ -121,7 +121,7 @@ function Runs() {
           <div className="cards">
             <Stat label="جمع مزایا" value={items.reduce((s, i) => s + Number(i.gross), 0)} />
             <Stat label="جمع کسورات بیمه و مالیات" value={items.reduce((s, i) => s + Number(i.insuranceEmployee) + Number(i.tax), 0)} />
-            <Stat label="جمع مانده پرداختی" value={items.reduce((s, i) => s + Number(i.net), 0)} color="#3d6a2b" />
+            <Stat label="جمع مانده پرداختی" value={items.reduce((s, i) => s + Number(i.net), 0)} color="#255041" />
           </div>
           <Space wrap style={{ marginBottom: 12 }}>
             {run.status === 'FINAL' ? <Tag color="green">قطعی شده</Tag> : <Tag color="gold">پیش‌نویس</Tag>}
@@ -160,7 +160,7 @@ function Config() {
       {row?.provisional && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="این اعداد موقت‌اند" description="نرخ‌ها و مبالغ را از روی داکومنت فرمول‌های کارفرما وارد کنید. با ذخیره‌ی این فرم، علامت موقت برداشته می‌شود." />}
       <Space style={{ marginBottom: 12 }}>
         سال: <Select value={year} onChange={setYear} style={{ width: 100 }} aria-label="سال" options={[year - 1, year, year + 1].map((y) => ({ value: y, label: faDigits(y) }))} />
-        {!row && <span style={{ color: '#5f6d65' }}>برای این سال هنوز چیزی ثبت نشده است</span>}
+        {!row && <span style={{ color: '#4f3d2e' }}>برای این سال هنوز چیزی ثبت نشده است</span>}
       </Space>
       <Form form={form} layout="vertical" disabled={!perm.admin}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0 14px' }}>
@@ -188,7 +188,6 @@ function Config() {
 export default function Payroll() {
   return (
     <>
-      <h1 className="page-title">محاسبه حقوق پرسنل</h1>
       <Tabs destroyInactiveTabPane items={[
         { key: 'runs', label: 'حقوق ماهانه', children: <Runs /> },
         { key: 'config', label: 'تنظیمات حقوق سال', children: <Config /> },

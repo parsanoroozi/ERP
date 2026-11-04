@@ -140,7 +140,6 @@ export default function Settings() {
   }, [perm.finance, perm.admin, stockEdit])
   return (
     <>
-      <h1 className="page-title">اطلاعات پایه و تنظیمات</h1>
       <Tabs destroyInactiveTabPane tabPosition="top" items={items} />
     </>
   )

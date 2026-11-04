@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Avatar, Button, Dropdown, Layout, Menu, Spin } from 'antd'
 import {
-  AccountBookOutlined, AuditOutlined, BankOutlined, DashboardOutlined, ExperimentOutlined, FileTextOutlined, FundOutlined, InboxOutlined, LogoutOutlined,
-  KeyOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, SolutionOutlined, SwapOutlined, TeamOutlined, UserOutlined, WalletOutlined,
+  AccountBookOutlined, BankOutlined, BuildOutlined, DashboardOutlined, ExperimentOutlined, ExportOutlined, FileDoneOutlined, FileTextOutlined, FundOutlined, ImportOutlined, InboxOutlined, LogoutOutlined,
+  KeyOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PayCircleOutlined, RollbackOutlined, SettingOutlined, ShoppingCartOutlined, SolutionOutlined, SwapOutlined, TeamOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons'
 import { api, getToken, setToken, setUnauthorizedHandler } from './lib/api.js'
 import { AuthContext } from './lib/hooks.js'
@@ -30,35 +30,44 @@ const { Sider, Header, Content } = Layout
 
 function menuFor(role) {
   const finance = role !== 'WAREHOUSE'
+  const group = (key, label, children) => ({ key, type: 'group', label, children })
   const items = [
-    finance && { key: '/', icon: <DashboardOutlined />, label: 'داشبورد حسابداری' },
-    { key: 'g-stock', icon: <InboxOutlined />, label: 'انبار و تولید', children: [
-      { key: '/warehouse', label: 'موجودی و گردش انبار' },
-      { key: '/waybills/IN', label: 'حواله ورود' },
-      { key: '/waybills/OUT', label: 'حواله خروج' },
-      { key: '/waybills/TRANSFER', label: 'حواله انتقال' },
-      { key: '/qc', label: 'کنترل کیفیت' },
-      { key: '/production', label: 'تولید و قیمت تمام‌شده' },
-    ] },
-    finance && { key: 'g-sales', icon: <FileTextOutlined />, label: 'فاکتورها', children: [
-      { key: '/invoices/PURCHASE', label: 'فاکتور خرید' },
-      { key: '/invoices/SALE', label: 'فاکتور فروش' },
-      { key: '/invoices/PROFORMA', label: 'پیش‌فاکتور' },
-      { key: '/invoices/SALE_RETURN', label: 'مرجوعی فروش' },
-    ] },
-    finance && { key: '/parties', icon: <TeamOutlined />, label: 'مشتری و تأمین‌کننده' },
-    finance && { key: '/checks', icon: <WalletOutlined />, label: 'مدیریت چک' },
-    finance && { key: '/treasury', icon: <BankOutlined />, label: 'صندوق و بانک' },
-    finance && { key: '/vouchers', icon: <AccountBookOutlined />, label: 'اسناد حسابداری' },
-    finance && { key: '/reports', icon: <FundOutlined />, label: 'گزارش‌ها' },
-    finance && { key: 'g-hr', icon: <SolutionOutlined />, label: 'پرسنل و حقوق', children: [
-      { key: '/personnel', label: 'پروفایل پرسنلی' },
-      { key: '/payroll', label: 'محاسبه حقوق' },
-    ] },
-    { key: '/settings', icon: <SettingOutlined />, label: 'اطلاعات پایه و تنظیمات' },
+    finance && group('g-main', 'اصلی', [
+      { key: '/', icon: <DashboardOutlined />, label: 'داشبورد حسابداری' },
+      { key: '/parties', icon: <TeamOutlined />, label: 'مشتری و تأمین‌کننده' },
+    ]),
+    group('g-stock', 'انبار و تولید', [
+      { key: '/warehouse', icon: <InboxOutlined />, label: 'موجودی و گردش انبار' },
+      { key: '/waybills/IN', icon: <ImportOutlined />, label: 'حواله ورود' },
+      { key: '/waybills/OUT', icon: <ExportOutlined />, label: 'حواله خروج' },
+      { key: '/waybills/TRANSFER', icon: <SwapOutlined />, label: 'حواله انتقال' },
+      { key: '/qc', icon: <ExperimentOutlined />, label: 'کنترل کیفیت' },
+      { key: '/production', icon: <BuildOutlined />, label: 'تولید و قیمت تمام‌شده' },
+    ]),
+    finance && group('g-sales', 'فاکتورها', [
+      { key: '/invoices/PURCHASE', icon: <ShoppingCartOutlined />, label: 'فاکتور خرید' },
+      { key: '/invoices/SALE', icon: <FileDoneOutlined />, label: 'فاکتور فروش' },
+      { key: '/invoices/PROFORMA', icon: <FileTextOutlined />, label: 'پیش‌فاکتور' },
+      { key: '/invoices/SALE_RETURN', icon: <RollbackOutlined />, label: 'مرجوعی فروش' },
+    ]),
+    finance && group('g-finance', 'مالی', [
+      { key: '/checks', icon: <WalletOutlined />, label: 'مدیریت چک' },
+      { key: '/treasury', icon: <BankOutlined />, label: 'صندوق و بانک' },
+      { key: '/vouchers', icon: <AccountBookOutlined />, label: 'اسناد حسابداری' },
+      { key: '/reports', icon: <FundOutlined />, label: 'گزارش‌ها' },
+    ]),
+    finance && group('g-hr', 'پرسنل و حقوق', [
+      { key: '/personnel', icon: <SolutionOutlined />, label: 'پروفایل پرسنلی' },
+      { key: '/payroll', icon: <PayCircleOutlined />, label: 'محاسبه حقوق' },
+    ]),
+    group('g-tools', 'ابزارها', [
+      { key: '/settings', icon: <SettingOutlined />, label: 'اطلاعات پایه و تنظیمات' },
+    ]),
   ]
   return items.filter(Boolean)
 }
+
+const todayText = () => new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'full' }).format(new Date())
 
 function Shell({ user, logout }) {
   const location = useLocation()
@@ -68,26 +77,33 @@ function Shell({ user, logout }) {
   const selected = '/' + location.pathname.split('/').filter(Boolean).slice(0, 2).join('/')
   const withLinks = (list) => list.map((i) => i.children ? { ...i, children: withLinks(i.children) } : { ...i, label: <Link to={i.key}>{i.label}</Link> })
   const home = user.role === 'WAREHOUSE' ? '/warehouse' : '/'
+  const title = items.flatMap((g) => g.children).find((i) => i.key === selected)?.label
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={230} collapsible collapsed={collapsed} trigger={null} breakpoint="lg" onBreakpoint={setCollapsed} collapsedWidth={0}>
-        <div className="logo">سامانه ERP<small>مدیریت یکپارچه</small></div>
-        <Menu theme="dark" mode="inline" selectedKeys={[selected]} defaultOpenKeys={['g-stock', 'g-sales', 'g-hr']} items={withLinks(items)} />
+      <Sider className="side" theme="light" width={250} collapsible collapsed={collapsed} trigger={null} breakpoint="lg" onBreakpoint={setCollapsed} collapsedWidth={0}>
+        <div className="logo"><span className="logo-mark">E</span><span>سامانه ERP<small>مدیریت یکپارچه</small></span></div>
+        <Menu mode="inline" selectedKeys={[selected]} items={withLinks(items)} />
       </Sider>
       <Layout>
-        <Header style={{ padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e3e8e1', height: 52, lineHeight: '52px' }}>
-          <Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} aria-label="منو" />
+        <Header className="top">
+          <div className="top-title">
+            <Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} aria-label="منو" />
+            <div>
+              <h1 className="page-title">{title}</h1>
+              <div className="page-date">{todayText()}</div>
+            </div>
+          </div>
           <Dropdown menu={{ items: [
             { key: 'pw', icon: <KeyOutlined />, label: 'تغییر رمز عبور', onClick: () => setPwOpen(true) },
             { key: 'out', icon: <LogoutOutlined />, label: 'خروج', onClick: logout },
           ] }}>
-            <span style={{ cursor: 'pointer' }}>
-              <Avatar size="small" icon={<UserOutlined />} style={{ marginLeft: 8, background: '#3d6a2b' }} />
-              {user.fullName} <small style={{ color: '#8a968e' }}>({LABELS.role[user.role]})</small>
+            <span className="user-chip">
+              <Avatar size={36} icon={<UserOutlined />} style={{ background: '#255041' }} />
+              <span>{user.fullName}<small>{LABELS.role[user.role]}</small></span>
             </span>
           </Dropdown>
         </Header>
-        <Content style={{ padding: 16 }}>
+        <Content className="main">
           <ErrorBoundary resetKey={location.pathname}>
           <Routes>
             <Route path="/" element={user.role === 'WAREHOUSE' ? <Navigate to={home} replace /> : <Dashboard />} />

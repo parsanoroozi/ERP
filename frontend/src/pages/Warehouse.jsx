@@ -82,7 +82,6 @@ export default function Warehouse() {
 
   return (
     <>
-      <h1 className="page-title">موجودی و گردش انبار</h1>
       <Tabs activeKey={active} onChange={setActive} items={visible.map((w) => ({ key: String(w.id), label: w.name }))} />
       {wh && (
         <>

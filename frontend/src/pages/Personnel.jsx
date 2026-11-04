@@ -70,7 +70,7 @@ function DayRow({ r, employeeId, onSaved }) {
   const save = async () => { if (await run(() => api.post('/hr/attendance', { employeeId, day: r.day, ...v }), null)) onSaved() }
   const off = !r.defaultExpected
   return (
-    <tr style={{ background: off ? '#f6f6f3' : undefined }}>
+    <tr style={{ background: off ? '#efe3d0' : undefined }}>
       <td>{WEEKDAYS[r.weekday]}</td>
       <td>{r.shiftLabel}</td>
       <td>{minutesToHours(r.defaultExpected)}</td>
@@ -109,7 +109,7 @@ function Attendance({ employee }) {
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="ant-table" style={{ borderCollapse: 'collapse', fontSize: 13, minWidth: 1040, width: '100%' }}>
-          <thead><tr style={{ background: '#eef2eb' }}>{['روز', 'نام شیفت', 'طول شیفت', 'تاریخ', 'زمان ورود ۱', 'زمان خروج ۱', 'زمان ورود ۲', 'زمان خروج ۲', 'اضافه‌کاری', 'کسر کار', 'مرخصی', 'برایند کار', ''].map((h) => <th key={h} style={{ padding: 6, textAlign: 'right', fontWeight: 600 }}>{h}</th>)}</tr></thead>
+          <thead><tr style={{ background: '#255041', color: '#f7ecd9' }}>{['روز', 'نام شیفت', 'طول شیفت', 'تاریخ', 'زمان ورود ۱', 'زمان خروج ۱', 'زمان ورود ۲', 'زمان خروج ۲', 'اضافه‌کاری', 'کسر کار', 'مرخصی', 'برایند کار', ''].map((h) => <th key={h} style={{ padding: 6, textAlign: 'right', fontWeight: 600 }}>{h}</th>)}</tr></thead>
           <tbody>{rows.map((r) => <DayRow key={`${r.day}-${r.in1}-${r.out1}-${r.in2}-${r.out2}-${r.leaveMinutes}`} r={r} employeeId={employee.id} onSaved={reload} />)}</tbody>
         </table>
       </div>
@@ -205,7 +205,7 @@ function AdvanceDecision({ advance, onClose }) {
         <Form.Item name="source" label="پرداخت از" rules={[{ required: true, message: 'الزامی' }]}><SelectBox options={sources} style={{ width: '100%' }} /></Form.Item>
         <Form.Item name="docDate" label="تاریخ پرداخت" rules={[{ required: true, message: 'الزامی' }]}><JDate /></Form.Item>
       </Form>
-      <p style={{ color: '#5f6d65', fontSize: 12.5 }}>این مبلغ یکجا از حقوق همان ماه کم می‌شود.</p>
+      <p style={{ color: '#4f3d2e', fontSize: 12.5 }}>این مبلغ یکجا از حقوق همان ماه کم می‌شود.</p>
     </Modal>
   )
 }
@@ -267,7 +267,6 @@ export default function Personnel() {
   ]
   return (
     <>
-      <h1 className="page-title">پروفایل پرسنلی</h1>
       <Tabs destroyInactiveTabPane items={[
         { key: 'list', label: 'پرسنل', children: <CrudSection key={version} title="پرسنل" url="/hr/employees" columns={columns} fields={employeeFields(branches, shifts)} initial={{ active: true, insured: true, children: 0, hireDate: todayIso() }} /> },
         { key: 'leaves', label: 'همه‌ی مرخصی‌ها', children: <LeaveList /> },

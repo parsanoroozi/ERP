@@ -115,7 +115,6 @@ export default function Vouchers() {
   ]
   return (
     <>
-      <h1 className="page-title">اسناد حسابداری</h1>
       <DataTable title="اسناد حسابداری" columns={columns} rows={data} loading={loading} onReload={reload}
         extra={<>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setFormOpen(true)}>ثبت سند</Button>

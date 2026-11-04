@@ -72,7 +72,7 @@ export default function DataTable({ title, columns, rows, loading, onReload, ext
     align: ['money', 'qty', 'int'].includes(c.type) ? 'left' : undefined,
   }))
   return (
-    <>
+    <div className="panel">
       <div className="toolbar">
         <Input allowClear prefix={<SearchOutlined />} placeholder="جستجو" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} aria-label="جستجو" />
         {extra}
@@ -82,7 +82,7 @@ export default function DataTable({ title, columns, rows, loading, onReload, ext
       </div>
       <Table size="small" bordered rowKey={rowKey} childrenColumnName="__treeChildren" columns={antColumns} dataSource={shown} loading={loading} onRow={onRow} summary={summary} rowClassName={rowClassName}
         expandable={expandable} scroll={{ x: 'max-content' }} pagination={{ pageSize, showSizeChanger: true, hideOnSinglePage: true, showTotal: (t) => `${faDigits(t)} ردیف` }} />
-    </>
+    </div>
   )
 }
 

@@ -67,7 +67,6 @@ export default function Parties() {
   ]
   return (
     <>
-      <h1 className="page-title">مشتری و تأمین‌کننده</h1>
       <CrudSection title="طرف حساب" url="/parties" columns={columns} fields={fields} canEdit={perm.finance} initial={{ personType: 'REAL', active: true, isSupplier: true }} />
       <Statement id={statementId} onClose={() => setStatementId(null)} />
     </>
