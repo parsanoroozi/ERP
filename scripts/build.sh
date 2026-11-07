@@ -6,5 +6,5 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 rm -rf "$ROOT/backend/src/main/resources/static"
 mkdir -p "$ROOT/backend/src/main/resources/static"
 cp -r "$ROOT/frontend/dist/." "$ROOT/backend/src/main/resources/static/"
-(cd "$ROOT/backend" && mvn -q -DskipTests package)
+(cd "$ROOT/backend" && ./mvnw -q -DskipTests package)
 echo "Built: backend/target/erp-backend-1.0.0.jar"

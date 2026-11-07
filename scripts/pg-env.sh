@@ -29,6 +29,7 @@ case "${ERP_UPLOAD_DIR:-./uploads}" in
 esac
 
 if ! command -v pg_dump >/dev/null 2>&1; then
-  export PATH="${PGBIN:-/c/Program Files/PostgreSQL/15/bin}:$PATH"
+  . "$ROOT/scripts/pg-bin.sh"
+  export PATH="$PGBIN:$PATH"
 fi
 command -v pg_dump >/dev/null 2>&1 || { echo "PostgreSQL tools not found; set PGBIN to their folder" >&2; exit 1; }
