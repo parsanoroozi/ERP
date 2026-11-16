@@ -67,7 +67,9 @@ public class PersonnelController {
     @PutMapping("/employees/{id}")
     @Transactional
     public void updateEmployee(@PathVariable long id, @RequestBody Map<String, Object> in) {
-        db.update("employee", id, pick(in));
+        Map<String, Object> v = pick(in);
+        if (in.get("version") != null) v.put("version", in.get("version"));
+        db.update("employee", id, v);
     }
 
     // ===== Attendance =====

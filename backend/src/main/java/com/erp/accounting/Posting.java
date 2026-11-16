@@ -7,7 +7,10 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Writes balanced accounting vouchers. Every business operation posts through here. */
 @Component
@@ -27,6 +30,7 @@ public class Posting {
     public Long post(LocalDate date, String kind, String sourceType, Long sourceId, String description, List<Line> lines, Long correctsId) {
         List<Line> real = lines.stream().filter(l -> l.debit().signum() != 0 || l.credit().signum() != 0).toList();
         if (real.isEmpty()) return null;
+        requireOpen(date);
         BigDecimal dr = real.stream().map(Line::debit).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal cr = real.stream().map(Line::credit).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (dr.compareTo(cr) != 0) throw ApiException.bad("سند حسابداری تراز نیست: بدهکار " + dr.toPlainString() + " و بستانکار " + cr.toPlainString());
@@ -44,8 +48,41 @@ public class Posting {
         return post(date, "AUTO", sourceType, sourceId, description, lines, null);
     }
 
+    /**
+     * Brings everything posted for one source to the wanted net debit per account (credit as negative), posting only the
+     * difference on the given date. Earlier vouchers stay as they were, so history and closed periods are untouched.
+     */
+    public Long settle(LocalDate date, String sourceType, long sourceId, String description, Map<Long, BigDecimal> wantedNetDebit) {
+        Map<Long, BigDecimal> change = new LinkedHashMap<>(wantedNetDebit);
+        for (var r : db.list("""
+                SELECT l.account_id, SUM(l.debit - l.credit) AS net FROM voucher_line l JOIN voucher v ON v.id = l.voucher_id
+                WHERE v.source_type = :t AND v.source_id = :i AND v.status = 'POSTED' AND l.party_id IS NULL GROUP BY l.account_id""", "t", sourceType, "i", sourceId))
+            change.merge(((Number) r.get("accountId")).longValue(), ((BigDecimal) r.get("net")).negate(), BigDecimal::add);
+        List<Line> lines = new ArrayList<>();
+        change.forEach((account, net) -> {
+            if (net.signum() > 0) lines.add(Line.dr(account, net));
+            if (net.signum() < 0) lines.add(Line.cr(account, net.negate()));
+        });
+        return auto(date, sourceType, sourceId, description, lines);
+    }
+
     public void voidVoucher(Object voucherId) {
-        if (voucherId != null) db.update("voucher", voucherId, "status", "VOID");
+        if (voucherId == null) return;
+        requireOpen(com.erp.common.Vals.date(db.byId("voucher", voucherId).get("docDate")));
+        db.update("voucher", voucherId, "status", "VOID");
+    }
+
+    /** Last day the books are closed for, or null when nothing is closed. */
+    public LocalDate lockedUntil() {
+        String v = db.scalar(String.class, "SELECT value FROM setting WHERE key = 'books.locked_until'");
+        return v == null || v.isBlank() ? null : LocalDate.parse(v);
+    }
+
+    /** Nothing may be posted or voided inside a closed period. */
+    public void requireOpen(LocalDate date) {
+        LocalDate locked = lockedUntil();
+        if (locked != null && !date.isAfter(locked))
+            throw ApiException.conflict("دفاتر تا تاریخ " + com.erp.common.Jalali.format(locked) + " بسته است؛ سند با تاریخ " + com.erp.common.Jalali.format(date) + " ثبت یا باطل نمی‌شود");
     }
 
     public void voidBySource(String sourceType, Object sourceId) {

@@ -26,11 +26,12 @@ import java.util.*;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 public class SystemController {
-    private static final Set<String> OWNER_TYPES = Set.of("waybill", "invoice", "check", "voucher", "employee");
+    private static final Set<String> OWNER_TYPES = Set.of("waybill", "invoice", "check", "voucher", "employee", "company");
     private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
 
     private final Db db;
     private final Settings settings;
+    private final Access access;
 
     @Value("${erp.upload-dir}")
     private String uploadDir;
@@ -45,7 +46,7 @@ public class SystemController {
     @Transactional
     public void setSetting(@PathVariable String key, @RequestBody Map<String, Object> in) {
         settings.get(key);
-        db.exec("UPDATE setting SET value = :v, provisional = FALSE WHERE key = :k", "v", String.valueOf(in.get("value")), "k", key);
+        db.exec("UPDATE setting SET value = :v, provisional = FALSE WHERE key = :k", "v", in.get("value") == null ? "" : String.valueOf(in.get("value")).trim(), "k", key);
         db.audit("UPDATE", "setting", key, in);
     }
 
@@ -69,6 +70,8 @@ public class SystemController {
     @Transactional
     public Map<String, Object> upload(@PathVariable String ownerType, @PathVariable long ownerId, @RequestParam("file") MultipartFile file) throws IOException {
         if (!OWNER_TYPES.contains(ownerType)) throw ApiException.bad("نوع سند معتبر نیست");
+        // The company logo appears on every printed document, so only a super admin may change it.
+        if ("company".equals(ownerType) && !access.hasRole("SUPER_ADMIN")) throw ApiException.forbidden("فقط سوپر ادمین می‌تواند لوگو را تغییر دهد");
         if (!ALLOWED_TYPES.contains(String.valueOf(file.getContentType()))) throw ApiException.bad("فقط عکس (JPG، PNG، WEBP) و PDF مجاز است");
         Long n = db.scalar(Long.class, "SELECT count(*) FROM attachment WHERE owner_type = :t AND owner_id = :o", "t", ownerType, "o", ownerId);
         if (n != null && n >= settings.integer("attachment.max_per_owner")) throw ApiException.bad("تعداد پیوست‌ها به حداکثر رسیده است");

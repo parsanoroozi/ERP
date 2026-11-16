@@ -9,6 +9,7 @@ import { NutFields } from './ProductPicker.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions } from '../lib/hooks.js'
 import { LABELS, jdate, money, num, todayIso } from '../lib/format.js'
+import PrintHeader from '../components/PrintHeader.jsx'
 
 const TITLES = { PURCHASE: 'فاکتور خرید', SALE: 'فاکتور فروش', PROFORMA: 'پیش‌فاکتور', SALE_RETURN: 'مرجوعی فروش' }
 
@@ -267,6 +268,7 @@ function InvoiceDoc({ id, onClose, onChanged, onCorrect }) {
     }>
       {i && (
         <div className="print-area doc">
+          <PrintHeader />
           <h2>{TITLES[i.kind]} {['SALE', 'PURCHASE'].includes(i.kind) && (i.official ? 'رسمی' : 'غیررسمی')} {i.status === 'VOID' && <Tag color="red">باطل شده</Tag>} {i.kind === 'PURCHASE' && !i.priceFinal && <Tag color="gold">قیمت موقت</Tag>}</h2>
           <div className="meta">
             <div>شماره: <b>{i.number}</b></div>

@@ -25,22 +25,13 @@ function lastMonths(rows) {
 export default function Dashboard() {
   const nav = useNavigate()
   const { data: d } = useFetch('/accounting/dashboard')
-  const { data: settings } = useFetch('/settings')
   const { data: low } = useFetch('/stock/low')
   const { data: leaves } = useFetch('/hr/leaves?status=PENDING')
   const { data: advances } = useFetch('/hr/advances?status=PENDING')
-  const { data: configs } = useFetch('/payroll/config')
   const perm = usePerm()
-  const provisional = (settings || []).filter((s) => s.provisional && !s.key.startsWith('acc.'))
-  const provisionalPayroll = (configs || []).some((c) => c.provisional)
   if (!d) return null
   return (
     <>
-      {(provisional.length > 0 || provisionalPayroll) && (
-        <Alert type="warning" showIcon style={{ marginBottom: 14 }} className="provisional-note"
-          message="بعضی فرمول‌ها هنوز موقت‌اند"
-          description={<>تا رسیدن داکومنت فرمول‌های کارفرما، این موارد با مقدار پیش‌فرض کار می‌کنند: {provisional.map((s) => s.label).join('، ')}{provisionalPayroll ? '، اعداد قانونی حقوق' : ''}.</>} />
-      )}
       <div className="toolbar">
         <Button type="primary" onClick={() => nav('/invoices/SALE')}>ثبت فاکتور فروش</Button>
         <Button type="primary" onClick={() => nav('/invoices/PURCHASE')}>ثبت فاکتور خرید</Button>
@@ -101,6 +92,10 @@ export default function Dashboard() {
         {perm.admin && ((leaves || []).length > 0 || (advances || []).length > 0) && (
           <Alert type="info" showIcon message={`${(leaves || []).length} مرخصی و ${(advances || []).length} مساعده منتظر تأیید است`}
             action={<Button size="small" onClick={() => nav('/personnel')}>بررسی</Button>} />
+        )}
+        {Number(d.runsWithoutCost) > 0 && (
+          <Alert type="warning" showIcon message={`${d.runsWithoutCost} نوبت تولید هنوز قیمت تمام‌شده ندارد`}
+            action={<Button size="small" onClick={() => nav('/production')}>وارد کردن</Button>} />
         )}
         {Number(d.provisionalPrices) > 0 && (
           <Alert type="info" showIcon message={`${d.provisionalPrices} فاکتور خرید با قیمت موقت داریم که باید در پایان سال مالی قطعی شود`}

@@ -33,7 +33,7 @@ public class MasterController {
         RES.put("varieties", new Res("variety", "SELECT v.*, c.name AS commodity_name FROM variety v JOIN commodity c ON c.id = v.commodity_id ORDER BY c.id, v.id",
                 s("commodity_id", "name", "active"), W.STOCK, false, s("commodity_id", "name")));
         RES.put("product-types", new Res("product_type", "SELECT * FROM product_type ORDER BY sort_order, id",
-                s("name", "stage", "ref_suffix", "cost_weight", "bears_cost", "sort_order", "active"), W.STOCK, false, s("name")));
+                s("name", "stage", "ref_suffix", "bears_cost", "sort_order", "active"), W.STOCK, false, s("name")));
         RES.put("accounts", new Res("account", "SELECT a.*, p.name AS parent_name FROM account a LEFT JOIN account p ON p.id = a.parent_id ORDER BY a.code",
                 s("code", "name", "level", "parent_id", "type", "active"), W.FINANCE, true, s("code", "name", "level", "type")));
         RES.put("cost-centers", new Res("cost_center", "SELECT * FROM cost_center ORDER BY id", s("name", "active"), W.FINANCE, true, s("name")));
@@ -69,7 +69,7 @@ public class MasterController {
         Map<String, Object> v = new LinkedHashMap<>();
         for (var e : body.entrySet()) {
             String col = Db.snake(e.getKey());
-            if (r.cols().contains(col)) v.put(col, e.getValue());
+            if (r.cols().contains(col) || (!creating && col.equals("version"))) v.put(col, e.getValue());
         }
         if (creating) for (String c : r.required()) {
             Object x = v.get(c);

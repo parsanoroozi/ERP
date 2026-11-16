@@ -25,6 +25,13 @@ public final class Vals {
         return v instanceof Number n ? n.intValue() : new BigDecimal(v.toString()).intValue();
     }
 
+    /** An optional amount that may be zero but never negative, such as a discount or a transport cost. */
+    public static BigDecimal nonNeg(Object v, String label) {
+        BigDecimal d = dec(v);
+        if (d.signum() < 0) throw ApiException.bad(label + " نمی‌تواند منفی باشد");
+        return d;
+    }
+
     public static String str(Object v) {
         return v == null ? null : v.toString();
     }

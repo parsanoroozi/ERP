@@ -32,6 +32,8 @@ public class ProductionController {
             SELECT r.*, op.label AS operator_name, ln.label AS line_name, wh.name AS output_warehouse_name,
                    (SELECT string_agg(l.ref_code, '، ') FROM production_input i JOIN lot l ON l.id = i.lot_id WHERE i.run_id = r.id) AS input_refs,
                    (SELECT string_agg(DISTINCT pa.full_name, '، ') FROM production_input i JOIN lot l ON l.id = i.lot_id JOIN party pa ON pa.id = l.party_id WHERE i.run_id = r.id) AS party_names
+                   , EXISTS (SELECT 1 FROM production_output o JOIN product p ON p.id = o.product_id LEFT JOIN product_type pt ON pt.id = p.product_type_id
+                             WHERE o.run_id = r.id AND o.unit_cost IS NULL AND COALESCE(pt.bears_cost, TRUE)) AS cost_missing
             FROM production_run r LEFT JOIN lookup op ON op.id = r.operator_id LEFT JOIN lookup ln ON ln.id = r.line_id JOIN warehouse wh ON wh.id = r.output_warehouse_id
             """;
 
@@ -121,8 +123,10 @@ public class ProductionController {
         if (suppliesWh == null) suppliesWh = Vals.lng(run.get("suppliesWarehouseId"));
         if (suppliesWh == null) suppliesWh = db.scalar(Long.class, "SELECT id FROM warehouse WHERE type = 'SUPPLIES' AND active ORDER BY id LIMIT 1");
 
+        // Cost prices are money, so only finance users may enter them; a keeper's run waits for the accountant.
+        boolean finance = !access.isKeeper();
         List<String> warnings = new ArrayList<>();
-        BigDecimal outWeight = BigDecimal.ZERO;
+        BigDecimal outWeight = BigDecimal.ZERO, supplyCost = BigDecimal.ZERO;
         for (var o : outputs) {
             BigDecimal qty = Vals.dec(o.get("quantity"));
             if (!Vals.pos(qty)) throw ApiException.bad("مقدار هر خروجی باید بیشتر از صفر باشد");
@@ -140,11 +144,13 @@ public class ProductionController {
                     "kil", o.get("kil"), "count_value", o.get("countValue"));
             Long supply = Vals.lng(o.get("packSupplyId"));
             db.insert("production_output", "run_id", id, "product_id", product, "lot_id", lot, "pack_category", category, "pack_supply_id", supply,
-                    "quantity", qty, "packs", packs, "kil", o.get("kil"), "count_value", o.get("countValue"));
+                    "quantity", qty, "packs", packs, "kil", o.get("kil"), "count_value", o.get("countValue"),
+                    "unit_cost", finance ? cost(o.get("unitCost")) : null);
             stock.move(date, run.get("outputWarehouseId"), product, lot, "PRODUCTION_IN", qty, packs, "production", id, "ورود تولید");
             if (supply != null && packs > 0) {
                 if (suppliesWh == null) throw ApiException.bad("انبار ملزومات تعریف نشده است");
                 stock.warnIfShort(stock.productBalance(supply, suppliesWh), BigDecimal.valueOf(packs), String.valueOf(db.byId("product", supply).get("name")), warnings);
+                supplyCost = supplyCost.add(stock.supplyAverageCost(supply).multiply(BigDecimal.valueOf(packs)));
                 stock.move(date, suppliesWh, supply, null, "SUPPLY_USE", BigDecimal.valueOf(packs).negate(), 0, "production", id, "مصرف در تولید " + run.get("number"));
                 stock.warnIfBelowMin(supply, suppliesWh, warnings);
             }
@@ -158,18 +164,42 @@ public class ProductionController {
         if (imbalance.abs().compareTo(settings.num("qc.imbalance_tolerance_kg")) > 0)
             warnings.add("اختلاف وزن ورودی و خروجی " + imbalance.stripTrailingZeros().toPlainString() + " کیلو است (ورودی " + inputWeight.stripTrailingZeros().toPlainString() + "، خروجی " + outWeight.stripTrailingZeros().toPlainString() + ")");
 
-        BigDecimal sideCosts = Vals.dec(in.get("sideCosts"));
-        db.update("production_run", id, "status", "COMPLETED", "end_time", in.get("endTime"), "side_costs", sideCosts, "output_weight", outWeight,
-                "imbalance", imbalance, "supplies_warehouse_id", suppliesWh);
-        var outcome = costing.recalcRun(id);
-        if (!"FINAL".equals(outcome.priceStatus())) warnings.add("قیمت بعضی عطف‌های ورودی هنوز قطعی نیست؛ قیمت تمام‌شده موقت است");
-        BigDecimal supplyCost = Vals.rial(outcome.supplyCost());
-        BigDecimal side = Vals.rial(sideCosts);
-        posting.auto(date, "production", id, "تولید " + run.get("number"), List.of(
-                Posting.Line.dr(settings.account("inventory"), supplyCost.add(side)),
-                Posting.Line.cr(settings.account("absorbed_overhead"), side),
-                Posting.Line.cr(settings.account("supplies"), supplyCost)));
+        BigDecimal sideCosts = Vals.rial(Vals.nonNeg(in.get("sideCosts"), "هزینه‌های جانبی"));
+        db.update("production_run", id, "status", "COMPLETED", "end_time", in.get("endTime"), "side_costs", sideCosts, "supply_cost", Vals.rial(supplyCost),
+                "output_weight", outWeight, "imbalance", imbalance, "supplies_warehouse_id", suppliesWh);
+        if (costing.settleRun(id, date)) warnings.add("قیمت تمام‌شده‌ی بعضی خروجی‌ها وارد نشده است؛ حسابداری آن را از صفحه‌ی تولید وارد می‌کند");
         return Result.of(id, get(id), warnings);
+    }
+
+    /** The accountant enters or changes the hand-set cost of each output; goods already sold take the difference to cost of goods sold. */
+    @PutMapping("/{id}/costs")
+    @PreAuthorize(Access.FINANCE)
+    @Transactional
+    public Result setCosts(@PathVariable long id, @RequestBody Map<String, Object> in) {
+        var run = db.byId("production_run", id);
+        if (!"COMPLETED".equals(run.get("status"))) throw ApiException.conflict("اول باید نوبت تولید تکمیل شود");
+        LocalDate date = in.get("docDate") == null ? LocalDate.now() : Vals.reqDate(in, "docDate");
+        for (var o : Vals.rows(in, "outputs")) {
+            Long outputId = Vals.lng(o.get("id"));
+            if (outputId == null) throw ApiException.bad("ردیف خروجی مشخص نیست");
+            int n = db.exec("UPDATE production_output SET unit_cost = :u WHERE id = :i AND run_id = :r", "u", cost(o.get("unitCost")), "i", outputId, "r", id);
+            if (n == 0) throw ApiException.bad("این خروجی مال این نوبت تولید نیست");
+        }
+        boolean missing = costing.settleRun(id, date);
+        db.audit("UPDATE", "production_run", String.valueOf(id), Db.params("costs", in.get("outputs")));
+        // Mixes made from these outputs follow the new cost; then sold quantities settle against cost of goods sold.
+        for (var o : db.list("SELECT lot_id FROM production_output WHERE run_id = :r AND lot_id IS NOT NULL", "r", id))
+            costing.recalcDownstream(Vals.lng(o.get("lotId")), date);
+        stock.trueUpInventory(date, "production_cost", id);
+        return Result.of(id, get(id), missing ? List.of("هنوز قیمت تمام‌شده‌ی بعضی خروجی‌ها وارد نشده است") : List.of());
+    }
+
+    /** Blank stays "not entered"; a number must not be negative. */
+    private static BigDecimal cost(Object v) {
+        if (v == null || String.valueOf(v).isBlank()) return null;
+        BigDecimal c = Vals.dec(v);
+        if (c.signum() < 0) throw ApiException.bad("قیمت تمام‌شده نمی‌تواند منفی باشد");
+        return c;
     }
 
     /** Panel examples: 100-60-A (60 cartons of grade 1), 100-2-L, unpacked 100-1LN, waste 100-0. */

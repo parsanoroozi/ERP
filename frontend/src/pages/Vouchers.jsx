@@ -7,6 +7,7 @@ import JDate from '../components/JDate.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions } from '../lib/hooks.js'
 import { LABELS, jdate, money, todayIso } from '../lib/format.js'
+import PrintHeader from '../components/PrintHeader.jsx'
 
 function VoucherForm({ open, correcting, onClose }) {
   const [form] = Form.useForm()
@@ -75,6 +76,7 @@ function VoucherDoc({ id, onClose, onChanged, onCorrect }) {
     )}>
       {v && (
         <div className="print-area doc">
+          <PrintHeader />
           <h2>سند حسابداری شماره {v.number} {v.status === 'VOID' && <Tag color="red">باطل شده</Tag>}</h2>
           <div className="meta">
             <div>تاریخ: {jdate(v.docDate)}</div>
@@ -98,7 +100,10 @@ function VoucherDoc({ id, onClose, onChanged, onCorrect }) {
 
 export default function Vouchers() {
   const [includeVoid, setIncludeVoid] = useState(false)
-  const { data, loading, reload } = useFetch(`/accounting/vouchers?includeVoid=${includeVoid}`, [includeVoid])
+  const [from, setFrom] = useState(null)
+  const [to, setTo] = useState(null)
+  const range = `${from ? `&from=${from}` : ''}${to ? `&to=${to}` : ''}`
+  const { data, loading, reload } = useFetch(`/accounting/vouchers?includeVoid=${includeVoid}${range}`, [includeVoid, range])
   const [formOpen, setFormOpen] = useState(false)
   const [viewId, setViewId] = useState(null)
   const [correcting, setCorrecting] = useState(null)
@@ -119,7 +124,9 @@ export default function Vouchers() {
         extra={<>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setFormOpen(true)}>ثبت سند</Button>
           <Checkbox checked={includeVoid} onChange={(e) => setIncludeVoid(e.target.checked)}>نمایش باطل و اصلاح‌شده‌ها</Checkbox>
+          <span>از <JDate value={from} onChange={setFrom} /> تا <JDate value={to} onChange={setTo} /></span>
         </>} />
+      {(data || []).length >= 2000 && <Alert type="warning" showIcon style={{ marginTop: 10 }} message="فقط ۲۰۰۰ سند آخر نشان داده شده است. برای دیدن بقیه، بازه‌ی تاریخ را محدود کنید." />}
       <VoucherForm open={formOpen || !!correcting} correcting={correcting} onClose={(id) => { setFormOpen(false); setCorrecting(null); if (id) { reload(); setViewId(id) } }} />
       <VoucherDoc id={viewId} onClose={() => setViewId(null)} onChanged={reload} onCorrect={(v) => { setViewId(null); setCorrecting(v) }} />
     </>

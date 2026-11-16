@@ -109,3 +109,7 @@ body { font-family: Vazirmatn, Tahoma, sans-serif; font-variant-numeric: tabular
   .print-area { position: absolute; inset: 0; }
   .no-print { display: none !important; }
 }
+
+.letterhead { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 12px; font-size: 12.5px; }
+.letterhead img { max-height: 64px; max-width: 140px; }
+.letterhead-name { font-size: 17px; font-weight: 800; }

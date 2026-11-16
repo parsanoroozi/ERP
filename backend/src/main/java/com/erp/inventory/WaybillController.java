@@ -90,7 +90,7 @@ public class WaybillController {
         h.put("party_id", party);
         h.put("transport_type_id", Vals.lng(in.get("transportTypeId")));
         h.put("bill_number", in.get("billNumber"));
-        h.put("transport_cost", Vals.dec(in.get("transportCost")));
+        h.put("transport_cost", Vals.nonNeg(in.get("transportCost"), "هزینه حمل"));
         h.put("transport_payer", in.getOrDefault("transportPayer", "US"));
         h.put("driver_name", in.get("driverName"));
         h.put("vehicle_plate", in.get("vehiclePlate"));

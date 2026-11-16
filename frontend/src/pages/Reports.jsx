@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Space, Tabs, Tag } from 'antd'
 import DataTable, { col } from '../components/DataTable.jsx'
-import { SelectBox } from '../components/Fields.jsx'
+import { SelectBox, Stat } from '../components/Fields.jsx'
 import JDate from '../components/JDate.jsx'
 import { useFetch, useOptions } from '../lib/hooks.js'
 import { LABELS, money } from '../lib/format.js'
@@ -53,6 +53,32 @@ function TrialBalance() {
   )
 }
 
+function ProfitLoss() {
+  const [from, setFrom] = useState(null)
+  const [to, setTo] = useState(null)
+  const years = useFetch('/fiscal/years')
+  const q = [from && `from=${from}`, to && `to=${to}`].filter(Boolean).join('&')
+  const { data, loading, reload } = useFetch(`/fiscal/profit-loss${q ? `?${q}` : ''}`, [q])
+  const profit = Number(data?.profit || 0)
+  return (
+    <>
+      <Space style={{ marginBottom: 10 }} wrap>
+        از تاریخ <JDate value={from} onChange={setFrom} /> تا تاریخ <JDate value={to} onChange={setTo} />
+        {(years.data?.years || []).length > 0 && <SelectBox placeholder="سال مالی" style={{ width: 190 }} options={years.data.years.map((y) => ({ value: y.id, label: y.title }))}
+          onChange={(id) => { const y = years.data.years.find((r) => r.id === id); setFrom(y ? y.startDate : null); setTo(y ? y.endDate : null) }} />}
+      </Space>
+      <div className="cards">
+        <Stat label="جمع درآمد" value={data?.income || 0} />
+        <Stat label="جمع بهای تمام‌شده و هزینه" value={data?.expense || 0} />
+        <Stat label={profit >= 0 ? 'سود دوره' : 'زیان دوره'} value={Math.abs(profit)} color={profit >= 0 ? '#014023' : '#d4050d'} />
+      </div>
+      <DataTable title="سود و زیان" rows={data?.rows} loading={loading} onReload={reload} pageSize={200} columns={[
+        col('کد', 'code'), col('حساب', 'name'), col('گروه', 'type', LABELS.accountType), col('مبلغ', 'amount', 'money'),
+      ]} />
+    </>
+  )
+}
+
 function Ledger() {
   const accounts = useOptions('/master/accounts', (r) => `${r.code} ${r.name}`, (r) => r.level !== 'KOL')
   const parties = useOptions('/parties', (r) => `${r.fullName} (${r.serial})`)
@@ -83,6 +109,7 @@ export default function Reports() {
         { key: 'payables', label: 'بدهی‌ها', children: <Debts url="/accounting/payables" title="بدهی‌ها" /> },
         { key: 'parties', label: 'طرف حساب‌ها', children: <PartyBalances /> },
         { key: 'trial', label: 'تراز آزمایشی', children: <TrialBalance /> },
+        { key: 'pl', label: 'سود و زیان', children: <ProfitLoss /> },
         { key: 'ledger', label: 'دفتر حساب', children: <Ledger /> },
       ]} />
     </>

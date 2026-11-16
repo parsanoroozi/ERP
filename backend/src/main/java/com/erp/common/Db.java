@@ -115,16 +115,31 @@ public class Db {
         return insert(table, params(kv));
     }
 
-    /** Update the given columns and log what changed. */
+    /**
+     * Update the given columns and log what changed. A "version" among the values is the one the user's screen was showing:
+     * if someone else saved in between, nothing is written and the user is told to reload.
+     */
     public void update(String table, Object id, Map<String, Object> values) {
         Map<String, Object> clean = clean(values);
-        if (clean.isEmpty()) return;
+        Object expected = clean.remove("version");
+        if (clean.isEmpty()) {
+            if (scalar(Long.class, "SELECT count(*) FROM " + table + " WHERE id = :id", "id", id) == 0) throw ApiException.notFound("رکورد پیدا نشد");
+            return;
+        }
         Map<String, Object> before = NOT_AUDITED.contains(table) ? Map.of() : list("SELECT * FROM " + table + " WHERE id = :id", "id", id)
                 .stream().findFirst().orElse(Map.of());
         String set = clean.keySet().stream().map(k -> k + " = :" + k).collect(Collectors.joining(", "));
         Map<String, Object> p = new HashMap<>(clean);
         p.put("__id", id);
-        jdbc.update("UPDATE " + table + " SET " + set + " WHERE id = :__id", p);
+        if (expected == null) {
+            if (jdbc.update("UPDATE " + table + " SET " + set + " WHERE id = :__id", p) == 0) throw ApiException.notFound("رکورد پیدا نشد");
+        } else {
+            p.put("__version", ((Number) expected).intValue());
+            if (jdbc.update("UPDATE " + table + " SET " + set + ", version = version + 1 WHERE id = :__id AND version = :__version", p) == 0) {
+                if (scalar(Long.class, "SELECT count(*) FROM " + table + " WHERE id = :id", "id", id) == 0) throw ApiException.notFound("رکورد پیدا نشد");
+                throw ApiException.conflict("این رکورد را هم‌زمان کاربر دیگری تغییر داده است؛ صفحه را به‌روز کنید و دوباره انجام دهید");
+            }
+        }
         Map<String, Object> diff = new LinkedHashMap<>();
         for (var e : clean.entrySet()) {
             Object old = before.get(camel(e.getKey()));

@@ -5,7 +5,9 @@ import { CrudSection, FormModal } from '../components/Fields.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
 import { LABELS, WEEKDAYS, optionsOf } from '../lib/format.js'
+import { CompanyProfile, ExcelImport, FiscalYears, Products } from './SettingsExtra.jsx'
 
+const LOOKUP_CATEGORIES = { TRANSPORT: 'نوع حمل', OPERATOR: 'اپراتور تولید', LINE: 'خط تولید', COLOR: 'رنگ', SIZE: 'سایز' }
 const activeCol = { title: 'فعال', dataIndex: 'active', noExport: true, render: (v) => (v ? <Tag color="green">فعال</Tag> : <Tag>غیرفعال</Tag>) }
 const activeField = { name: 'active', label: 'فعال', type: 'switch' }
 
@@ -21,12 +23,6 @@ function Varieties({ canEdit }) {
   return <CrudSection title="نژاد کالا" url="/master/varieties" canEdit={canEdit} canDelete={canEdit} initial={{ active: true }}
     columns={[col('کالا', 'commodityName'), col('نژاد', 'name'), activeCol]}
     fields={[{ name: 'commodityId', label: 'کالا', type: 'select', options: commodities, required: true }, { name: 'name', label: 'نژاد', required: true }, activeField]} />
-}
-
-function Products({ canEdit }) {
-  return <CrudSection title="کالا" url="/products" canEdit={canEdit} initial={{ kind: 'SUPPLY', unit: 'عدد', active: true }}
-    columns={[col('کد SKU', 'sku'), col('نام کالا', 'name'), { title: 'گروه', dataIndex: 'kind', noExport: true, render: (v) => (v === 'NUT' ? 'محصول' : 'ملزومات') }, col('کالا', 'commodityName'), col('نوع', 'productTypeName'), col('نژاد', 'varietyName'), col('رنگ', 'color'), col('سایز', 'sizeLabel'), col('واحد', 'unit'), col('وزن هر بسته', 'packWeight', 'qty'), col('حداقل موجودی', 'minStock', 'qty'), activeCol]}
-    fields={[{ name: 'name', label: 'نام کالا', required: true }, { name: 'unit', label: 'واحد', required: true }, { name: 'packWeight', label: 'وزن هر بسته (کیلو)', type: 'number', min: 0 }, { name: 'minStock', label: 'حداقل موجودی برای هشدار', type: 'number', min: 0 }, { name: 'color', label: 'رنگ' }, { name: 'sizeLabel', label: 'سایز' }, activeField]} />
 }
 
 function Accounts({ canEdit }) {
@@ -79,19 +75,18 @@ function SystemSettings() {
   const { data, reload } = useFetch('/settings')
   const [editing, setEditing] = useState(null)
   const perm = usePerm()
-  const rows = (data || []).filter((s) => !s.key.startsWith('acc.'))
+  const rows = (data || []).filter((s) => !s.key.startsWith('acc.') && !s.key.startsWith('company.') && s.key !== 'books.locked_until')
   const accs = (data || []).filter((s) => s.key.startsWith('acc.'))
   const columns = [
     { title: 'عنوان', dataIndex: 'label' },
     { title: 'مقدار', dataIndex: 'value', render: (v) => <span dir="ltr">{v}</span> },
-    { title: 'وضعیت', dataIndex: 'provisional', render: (v) => (v ? <Tag color="gold">موقت، منتظر داکومنت فرمول‌ها</Tag> : <Tag color="green">نهایی</Tag>) },
     ...(perm.admin ? [{ title: '', key: 'e', render: (_, r) => <Button size="small" onClick={() => setEditing(r)}>ویرایش</Button> }] : []),
   ]
   return (
     <>
       <Table size="small" rowKey="key" pagination={false} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} />
       <div className="section-title">حساب‌های پیش‌فرض سندهای خودکار (کد حساب)</div>
-      <Table size="small" rowKey="key" pagination={false} dataSource={accs} columns={columns.filter((c) => c.dataIndex !== 'provisional')} scroll={{ x: 'max-content' }} />
+      <Table size="small" rowKey="key" pagination={false} dataSource={accs} columns={columns} scroll={{ x: 'max-content' }} />
       <FormModal open={!!editing} title={editing?.label} width={480} initial={{ value: editing?.value }} fields={[{ name: 'value', label: 'مقدار', required: true, ltr: true }]}
         onClose={(c) => { setEditing(null); if (c) reload() }} onSubmit={(v) => api.put(`/settings/${editing.key}`, v)} />
     </>
@@ -114,12 +109,12 @@ export default function Settings() {
       { key: 'products', label: 'کالا و ملزومات', children: <Products canEdit={stockEdit} /> },
       { key: 'commodities', label: 'گروه کالا', children: <CrudSection title="گروه کالا" url="/master/commodities" canDelete initial={{ active: true }} columns={[col('نام', 'name'), activeCol]} fields={[{ name: 'name', label: 'نام', required: true }, activeField]} /> },
       { key: 'varieties', label: 'نژاد کالا', children: <Varieties canEdit={stockEdit} /> },
-      { key: 'types', label: 'نوع کالا', children: <CrudSection title="نوع کالا" url="/master/product-types" canDelete initial={{ stage: 'BOTH', bearsCost: true, costWeight: 1, active: true }}
-        columns={[col('نام', 'name'), col('مرحله', 'stage', { RAW: 'مواد اولیه', OUTPUT: 'خروجی تولید', BOTH: 'هر دو' }), col('پسوند کد عطف', 'refSuffix'), col('قیمت تمام‌شده می‌گیرد', 'bearsCost', 'bool'), col('ضریب هزینه', 'costWeight', 'qty'), activeCol]}
-        fields={[{ name: 'name', label: 'نام', required: true }, { name: 'stage', label: 'مرحله', type: 'select', options: [{ value: 'RAW', label: 'مواد اولیه' }, { value: 'OUTPUT', label: 'خروجی تولید' }, { value: 'BOTH', label: 'هر دو' }], required: true }, { name: 'refSuffix', label: 'پسوند کد عطف', ltr: true }, { name: 'bearsCost', label: 'قیمت تمام‌شده می‌گیرد', type: 'switch' }, { name: 'costWeight', label: 'ضریب هزینه', type: 'number', min: 0 }, activeField]} /> },
-      { key: 'lookups', label: 'لیست‌ها (حمل، اپراتور، خط)', children: <CrudSection title="مورد" url="/master/lookups" canDelete initial={{ category: 'OPERATOR', active: true }}
-        columns={[col('دسته', 'category', { TRANSPORT: 'نوع حمل', OPERATOR: 'اپراتور تولید', LINE: 'خط تولید' }), col('عنوان', 'label'), activeCol]}
-        fields={[{ name: 'category', label: 'دسته', type: 'select', options: [{ value: 'TRANSPORT', label: 'نوع حمل' }, { value: 'OPERATOR', label: 'اپراتور تولید' }, { value: 'LINE', label: 'خط تولید' }], required: true }, { name: 'label', label: 'عنوان', required: true }, activeField]} /> },
+      { key: 'types', label: 'نوع کالا', children: <CrudSection title="نوع کالا" url="/master/product-types" canDelete initial={{ stage: 'BOTH', bearsCost: true, active: true }}
+        columns={[col('نام', 'name'), col('مرحله', 'stage', { RAW: 'مواد اولیه', OUTPUT: 'خروجی تولید', BOTH: 'هر دو' }), col('پسوند کد عطف', 'refSuffix'), col('قیمت تمام‌شده می‌گیرد', 'bearsCost', 'bool'), activeCol]}
+        fields={[{ name: 'name', label: 'نام', required: true }, { name: 'stage', label: 'مرحله', type: 'select', options: [{ value: 'RAW', label: 'مواد اولیه' }, { value: 'OUTPUT', label: 'خروجی تولید' }, { value: 'BOTH', label: 'هر دو' }], required: true }, { name: 'refSuffix', label: 'پسوند کد عطف', ltr: true }, { name: 'bearsCost', label: 'قیمت تمام‌شده می‌گیرد', type: 'switch' }, activeField]} /> },
+      { key: 'lookups', label: 'لیست‌ها (حمل، اپراتور، خط، رنگ، سایز)', children: <CrudSection title="مورد" url="/master/lookups" canDelete initial={{ category: 'OPERATOR', active: true }}
+        columns={[col('دسته', 'category', LOOKUP_CATEGORIES), col('عنوان', 'label'), activeCol]}
+        fields={[{ name: 'category', label: 'دسته', type: 'select', options: optionsOf(LOOKUP_CATEGORIES), required: true }, { name: 'label', label: 'عنوان', required: true }, activeField]} /> },
     ]
     if (perm.finance) list.push(
       { key: 'accounts', label: 'سرفصل حساب‌ها', children: <Accounts canEdit /> },
@@ -135,7 +130,12 @@ export default function Settings() {
       { key: 'branches', label: 'شعبه‌ها', children: <CrudSection title="شعبه" url="/master/branches" canDelete initial={{ active: true }} columns={[col('نام', 'name'), activeCol]} fields={[{ name: 'name', label: 'نام', required: true }, activeField]} /> },
       { key: 'users', label: 'کاربران', children: <Users /> },
     )
-    if (perm.finance) list.push({ key: 'settings', label: 'تنظیمات', children: <SystemSettings /> })
+    if (perm.finance) list.push(
+      { key: 'fiscal', label: 'سال مالی و قفل دفاتر', children: <FiscalYears /> },
+      { key: 'company', label: 'مشخصات شرکت و لوگو', children: <CompanyProfile /> },
+      { key: 'settings', label: 'تنظیمات', children: <SystemSettings /> },
+    )
+    if (perm.admin) list.push({ key: 'import', label: 'ورود از اکسل', children: <ExcelImport /> })
     return list
   }, [perm.finance, perm.admin, stockEdit])
   return (

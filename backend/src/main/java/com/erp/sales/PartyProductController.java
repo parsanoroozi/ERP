@@ -67,7 +67,9 @@ public class PartyProductController {
     @PreAuthorize(Access.FINANCE)
     @Transactional
     public void updateParty(@PathVariable long id, @RequestBody Map<String, Object> in) {
-        db.update("party", id, pick(in, PARTY_COLS));
+        Map<String, Object> v = pick(in, PARTY_COLS);
+        if (in.get("version") != null) v.put("version", in.get("version"));
+        db.update("party", id, v);
     }
 
     /** Every voucher line on the person's account with a running balance: the history of dealings. */
@@ -116,6 +118,8 @@ public class PartyProductController {
     @PutMapping("/products/{id}")
     @Transactional
     public void updateProduct(@PathVariable long id, @RequestBody Map<String, Object> in) {
-        db.update("product", id, pick(in, PRODUCT_COLS));
+        Map<String, Object> v = pick(in, PRODUCT_COLS);
+        if (in.get("version") != null) v.put("version", in.get("version"));
+        db.update("product", id, v);
     }
 }

@@ -9,6 +9,7 @@ import { NutFields } from './ProductPicker.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
 import { dateTime, jdate, money, num, todayIso } from '../lib/format.js'
+import PrintHeader from '../components/PrintHeader.jsx'
 
 const TITLES = { IN: 'حواله ورود', OUT: 'حواله خروج', TRANSFER: 'حواله انتقال' }
 
@@ -168,6 +169,7 @@ export function WaybillDoc({ id, onClose, onVoided }) {
     }>
       {w && (
         <div className="print-area doc">
+          <PrintHeader />
           <h2>{TITLES[w.direction]} {w.status === 'VOID' && <Tag color="red">باطل شده</Tag>}</h2>
           <div className="meta">
             <div>شماره حواله: <b>{w.number}</b></div>

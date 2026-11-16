@@ -117,7 +117,7 @@ export function CrudSection({ title, url, baseUrl, columns, fields, canEdit = tr
         extra={<>{canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(initial || {})}>افزودن</Button>}{extra}</>} />
       <FormModal open={!!editing} title={editing?.id ? `ویرایش ${title}` : `افزودن ${title}`} fields={fields} initial={editing}
         onClose={(changed) => { setEditing(null); if (changed) reload() }}
-        onSubmit={(v) => (editing?.id ? api.put(`${base}/${editing.id}`, v) : api.post(base, v))} />
+        onSubmit={(v) => (editing?.id ? api.put(`${base}/${editing.id}`, { ...v, version: editing.version }) : api.post(base, v))} />
     </>
   )
 }

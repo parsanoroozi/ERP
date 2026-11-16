@@ -18,8 +18,9 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Monthly payroll. All legal figures sit in payroll_config per Jalali year, because the client's formula document is still pending.
- * A run stays a draft that can be recalculated until it is finalized, which posts the voucher and marks advances as deducted.
+ * Monthly payroll. The legal figures sit in payroll_config per Jalali year and the client enters them. The calculation
+ * only prepares a draft: every amount on a person's row can be overwritten by hand, and bonus, severance and other
+ * additions or deductions are hand-entered only. Finalizing posts the voucher and marks advances as deducted.
  */
 @RestController
 @RequestMapping("/api/payroll")
@@ -46,6 +47,11 @@ public class PayrollController {
     @PreAuthorize(Access.ADMIN)
     @Transactional
     public void saveConfig(@PathVariable int year, @RequestBody Map<String, Object> in) {
+        if (year < 1390 || year > 1500) throw ApiException.bad("سال معتبر نیست");
+        in.forEach((k, v) -> {
+            if (CONFIG_COLS.contains(Db.snake(k)) && !"taxBrackets".equals(k) && v != null && !String.valueOf(v).isBlank() && Vals.dec(v).signum() < 0)
+                throw ApiException.bad("مقدار منفی در تنظیمات حقوق مجاز نیست");
+        });
         db.exec("INSERT INTO payroll_config(jalali_year) VALUES (:y) ON CONFLICT DO NOTHING", "y", year);
         StringBuilder set = new StringBuilder("provisional = FALSE");
         Map<String, Object> p = new HashMap<>(Map.of("y", year));
@@ -106,13 +112,17 @@ public class PayrollController {
         if (existing.isPresent()) {
             if ("FINAL".equals(existing.get().get("status"))) throw ApiException.conflict("حقوق این ماه قطعی شده و قابل محاسبه‌ی دوباره نیست");
             runId = Vals.lng(existing.get().get("id"));
-            db.exec("DELETE FROM payroll_item WHERE run_id = :r", "r", runId);
+            db.exec("DELETE FROM payroll_item WHERE run_id = :r AND NOT manual", "r", runId);
         } else {
             runId = db.insert("payroll_run", "jalali_year", year, "jalali_month", month, "created_by", Db.currentUser());
         }
         List<String> warnings = new ArrayList<>();
-        if (Vals.bool(config.get("provisional"))) warnings.add("اعداد قانونی این سال هنوز موقت است؛ داکومنت فرمول‌ها را در تنظیمات حقوق وارد کنید");
-        for (var e : db.list("SELECT * FROM employee WHERE active OR left_date >= :f", "f", Jalali.toGregorian(year, month, 1))) {
+        if (Vals.bool(config.get("provisional"))) warnings.add("اعداد قانونی این سال هنوز پیش‌فرض است؛ آن‌ها را در «تنظیمات حقوق سال» وارد کنید");
+        long kept = db.scalar(Long.class, "SELECT count(*) FROM payroll_item WHERE run_id = :r", "r", runId);
+        if (kept > 0) warnings.add(kept + " ردیف دستی دست‌نخورده ماند");
+        for (var e : db.list("""
+                SELECT * FROM employee e WHERE (e.active OR e.left_date >= :f)
+                AND NOT EXISTS (SELECT 1 FROM payroll_item i WHERE i.run_id = :r AND i.employee_id = e.id)""", "f", Jalali.toGregorian(year, month, 1), "r", runId)) {
             calculateItem(runId, e, year, month, config, warnings);
         }
         return Result.of(runId, warnings);
@@ -213,6 +223,52 @@ public class PayrollController {
         db.insert("payroll_item", v);
     }
 
+    private static final List<String> ADDITIONS = List.of("base_salary", "housing", "food", "child", "overtime_amount", "leave_payout", "bonus", "severance", "other_addition");
+    private static final List<String> DEDUCTIONS = List.of("shortage_amount", "insurance_employee", "tax", "lunch", "other_deduction");
+
+    /** Hand edit of one person's row in a draft. Totals are just the sum of what was typed; the advance stays tied to its requests. */
+    @PutMapping("/items/{id}")
+    @Transactional
+    public Map<String, Object> editItem(@PathVariable long id, @RequestBody Map<String, Object> in) {
+        var item = db.byId("payroll_item", id);
+        if ("FINAL".equals(db.byId("payroll_run", item.get("runId")).get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
+        Map<String, Object> v = new LinkedHashMap<>();
+        BigDecimal gross = BigDecimal.ZERO, deductions = Vals.dec(item.get("advance"));
+        for (String c : ADDITIONS) gross = gross.add(amount(in, item, c, v));
+        for (String c : DEDUCTIONS) deductions = deductions.add(amount(in, item, c, v));
+        amount(in, item, "insurance_employer", v);
+        v.put("gross", gross);
+        v.put("net", gross.subtract(deductions));
+        v.put("manual", true);
+        v.put("note", Vals.str(in.get("note")));
+        db.update("payroll_item", id, v);
+        db.audit("UPDATE", "payroll_item", id, v);
+        return item(id);
+    }
+
+    private static BigDecimal amount(Map<String, Object> in, Map<String, Object> item, String column, Map<String, Object> out) {
+        String key = Db.camel(column);
+        BigDecimal value = in.get(key) == null || String.valueOf(in.get(key)).isBlank() ? Vals.dec(item.get(key)) : Vals.rial(Vals.dec(in.get(key)));
+        if (value.signum() < 0) throw ApiException.bad("مبلغ منفی مجاز نیست");
+        out.put(column, value);
+        return value;
+    }
+
+    /** Throws the hand edits away and calculates the person's row again. */
+    @PostMapping("/items/{id}/reset")
+    @Transactional
+    public Result resetItem(@PathVariable long id) {
+        var item = db.byId("payroll_item", id);
+        var run = db.byId("payroll_run", item.get("runId"));
+        if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
+        int year = Vals.intv(run.get("jalaliYear")), month = Vals.intv(run.get("jalaliMonth"));
+        var config = db.one("SELECT * FROM payroll_config WHERE jalali_year = :y", "y", year);
+        db.exec("DELETE FROM payroll_item WHERE id = :i", "i", id);
+        List<String> warnings = new ArrayList<>();
+        calculateItem(Vals.lng(run.get("id")), db.byId("employee", item.get("employeeId")), year, month, config, warnings);
+        return Result.of(run.get("id"), warnings);
+    }
+
     private int leaveMinutes(long empId, LocalDate day, int expected) {
         int total = 0;
         for (var l : db.list("SELECT * FROM leave_request WHERE employee_id = :e AND status = 'APPROVED' AND from_date <= :d AND to_date >= :d", "e", empId, "d", day))
@@ -263,7 +319,7 @@ public class PayrollController {
         if (items.isEmpty()) throw ApiException.bad("این حقوق هیچ ردیفی ندارد");
         LocalDate last = Jalali.toGregorian(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth")), Jalali.monthLength(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth"))));
         Map<Object, BigDecimal> byCenter = new LinkedHashMap<>();
-        BigDecimal net = BigDecimal.ZERO, ins = BigDecimal.ZERO, tax = BigDecimal.ZERO, advance = BigDecimal.ZERO, lunch = BigDecimal.ZERO;
+        BigDecimal net = BigDecimal.ZERO, ins = BigDecimal.ZERO, tax = BigDecimal.ZERO, advance = BigDecimal.ZERO, lunch = BigDecimal.ZERO, other = BigDecimal.ZERO;
         for (var i : items) {
             BigDecimal expense = Vals.dec(i.get("gross")).subtract(Vals.dec(i.get("shortageAmount"))).add(Vals.dec(i.get("insuranceEmployer")));
             Long center = db.scalar(Long.class, "SELECT id FROM cost_center WHERE name = :n", "n", i.get("branchName"));
@@ -273,6 +329,7 @@ public class PayrollController {
             tax = tax.add(Vals.dec(i.get("tax")));
             advance = advance.add(Vals.dec(i.get("advance")));
             lunch = lunch.add(Vals.dec(i.get("lunch")));
+            other = other.add(Vals.dec(i.get("otherDeduction")));
         }
         List<Posting.Line> lines = new ArrayList<>();
         long salary = settings.account("salary_expense");
@@ -284,6 +341,7 @@ public class PayrollController {
         lines.add(Posting.Line.cr(settings.account("tax_payable"), tax));
         lines.add(Posting.Line.cr(settings.account("employee_advance"), advance));
         lines.add(Posting.Line.cr(settings.account("lunch_recovery"), lunch));
+        lines.add(Posting.Line.cr(settings.account("other_deductions"), other));
         Long voucher = posting.auto(last, "payroll", id, "حقوق " + run.get("jalaliMonth") + "/" + run.get("jalaliYear"), lines);
         db.update("payroll_run", id, "status", "FINAL", "voucher_id", voucher);
         for (var i : items)

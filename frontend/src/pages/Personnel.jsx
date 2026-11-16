@@ -48,7 +48,7 @@ function Details({ employee, onSaved }) {
   return (
     <Form form={form} layout="vertical">
       <FieldGrid fields={employeeFields(branches, shifts)} />
-      <Button type="primary" icon={<SaveOutlined />} onClick={async () => { const v = await form.validateFields(); if (await run(() => api.put(`/hr/employees/${employee.id}`, v), 'ذخیره شد')) onSaved() }}>ذخیره مشخصات</Button>
+      <Button type="primary" icon={<SaveOutlined />} onClick={async () => { const v = await form.validateFields(); if (await run(() => api.put(`/hr/employees/${employee.id}`, { ...v, version: employee.version }), 'ذخیره شد')) onSaved() }}>ذخیره مشخصات</Button>
     </Form>
   )
 }

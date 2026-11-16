@@ -164,6 +164,9 @@ public class AccountingController {
         out.put("invoiceTotals", db.list("""
                 SELECT doc_date, kind, SUM(total_rial) AS total FROM invoice
                 WHERE kind IN ('SALE','PURCHASE') AND status = 'ACTIVE' AND doc_date >= :d GROUP BY doc_date, kind ORDER BY doc_date, kind""", "d", LocalDate.now().minusMonths(7)));
+        out.put("runsWithoutCost", db.dec("""
+                SELECT count(DISTINCT o.run_id) FROM production_output o JOIN production_run r ON r.id = o.run_id JOIN product p ON p.id = o.product_id
+                LEFT JOIN product_type pt ON pt.id = p.product_type_id WHERE r.status = 'COMPLETED' AND o.unit_cost IS NULL AND COALESCE(pt.bears_cost, TRUE)"""));
         out.put("provisionalPrices", db.dec("SELECT count(*) FROM invoice WHERE kind = 'PURCHASE' AND status = 'ACTIVE' AND NOT price_final"));
         return out;
     }

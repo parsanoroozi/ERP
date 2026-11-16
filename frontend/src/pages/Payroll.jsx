@@ -7,6 +7,7 @@ import JDate from '../components/JDate.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
 import { MONTHS, currentJalali, faDigits, jdate, minutesToHours, money, todayIso } from '../lib/format.js'
+import PrintHeader from '../components/PrintHeader.jsx'
 
 function Payslip({ id, onClose }) {
   const { data: i } = useFetch(id ? `/payroll/items/${id}` : null, [id])
@@ -15,6 +16,7 @@ function Payslip({ id, onClose }) {
     <Modal open={!!id} onCancel={onClose} width={760} footer={<Space className="no-print"><PrintButton /><Button onClick={onClose}>بستن</Button></Space>}>
       {i && (
         <div className="print-area doc">
+          <PrintHeader />
           <h2>فیش حقوقی {MONTHS[i.jalaliMonth - 1]} {faDigits(i.jalaliYear)}</h2>
           <div className="meta">
             <div>نام: {i.fullName}</div>
@@ -41,6 +43,9 @@ function Payslip({ id, onClose }) {
                 <Row label="حق اولاد" value={i.child} />
                 <Row label="اضافه‌کاری" value={i.overtimeAmount} />
                 <Row label="تسویه مرخصی" value={i.leavePayout} />
+                {Number(i.bonus) > 0 && <Row label="عیدی و پاداش" value={i.bonus} />}
+                {Number(i.severance) > 0 && <Row label="سنوات" value={i.severance} />}
+                {Number(i.otherAddition) > 0 && <Row label="سایر مزایا" value={i.otherAddition} />}
                 <tr><th>جمع مزایا</th><th style={{ textAlign: 'left' }}>{money(i.gross)}</th></tr>
               </tbody>
             </table>
@@ -52,7 +57,8 @@ function Payslip({ id, onClose }) {
                 <Row label="مالیات" value={i.tax} />
                 <Row label="نهار" value={i.lunch} />
                 <Row label="مساعده" value={i.advance} />
-                <tr><th>جمع کسورات</th><th style={{ textAlign: 'left' }}>{money(Number(i.shortageAmount) + Number(i.insuranceEmployee) + Number(i.tax) + Number(i.lunch) + Number(i.advance))}</th></tr>
+                {Number(i.otherDeduction) > 0 && <Row label="سایر کسورات" value={i.otherDeduction} />}
+                <tr><th>جمع کسورات</th><th style={{ textAlign: 'left' }}>{money(Number(i.shortageAmount) + Number(i.insuranceEmployee) + Number(i.tax) + Number(i.lunch) + Number(i.advance) + Number(i.otherDeduction))}</th></tr>
               </tbody>
             </table>
           </div>
@@ -60,6 +66,47 @@ function Payslip({ id, onClose }) {
           <div className="sign"><span>امضای کارمند</span><span>امضای حسابدار</span></div>
         </div>
       )}
+    </Modal>
+  )
+}
+
+const EDIT_ADDITIONS = [['baseSalary', 'حقوق پایه'], ['housing', 'حق مسکن'], ['food', 'بن خواربار'], ['child', 'حق اولاد'], ['overtimeAmount', 'مبلغ اضافه‌کاری'], ['leavePayout', 'تسویه مرخصی'],
+  ['bonus', 'عیدی و پاداش'], ['severance', 'سنوات'], ['otherAddition', 'سایر مزایا']]
+const EDIT_DEDUCTIONS = [['shortageAmount', 'مبلغ کسر کار'], ['insuranceEmployee', 'بیمه سهم کارمند'], ['tax', 'مالیات'], ['lunch', 'نهار'], ['otherDeduction', 'سایر کسورات']]
+
+/** Every amount on a draft row can be typed by hand. The totals shown are only the sum of what is typed. */
+function ItemEdit({ item, onClose }) {
+  const [form] = Form.useForm()
+  const action = useAction()
+  useEffect(() => { if (item) { form.resetFields(); form.setFieldsValue(item) } }, [item, form])
+  const v = Form.useWatch([], form) || {}
+  const sum = (keys) => keys.reduce((s, [k]) => s + (Number(v[k]) || 0), 0)
+  const gross = sum(EDIT_ADDITIONS)
+  const deductions = sum(EDIT_DEDUCTIONS) + Number(item?.advance || 0)
+  const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '0 14px' }
+  const field = ([key, label]) => <Form.Item key={key} name={key} label={label} style={{ marginBottom: 10 }}><MoneyInput style={{ width: '100%' }} /></Form.Item>
+  return (
+    <Modal open={!!item} title={item ? `ویرایش دستی حقوق ${item.fullName}` : ''} width={860} destroyOnClose maskClosable={false} onCancel={() => onClose(false)}
+      footer={<Space>
+        {item?.manual && <Popconfirm title="مقدارهای دستی پاک و این ردیف دوباره محاسبه شود؟" okText="بله" cancelText="خیر"
+          onConfirm={async () => { if (await action(() => api.post(`/payroll/items/${item.id}/reset`), 'دوباره محاسبه شد')) onClose(true) }}><Button danger>برگشت به محاسبه‌ی خودکار</Button></Popconfirm>}
+        <Button onClick={() => onClose(false)}>انصراف</Button>
+        <Button type="primary" onClick={async () => { const values = await form.validateFields(); if (await action(() => api.put(`/payroll/items/${item.id}`, values), 'ذخیره شد')) onClose(true) }}>ذخیره</Button>
+      </Space>}>
+      <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
+        <div className="section-title">مزایا</div>
+        <div style={grid}>{EDIT_ADDITIONS.map(field)}</div>
+        <div className="section-title">کسورات</div>
+        <div style={grid}>
+          {EDIT_DEDUCTIONS.map(field)}
+          <Form.Item label="مساعده (از درخواست‌های تأییدشده)" style={{ marginBottom: 10 }}>{money(item?.advance)} ریال</Form.Item>
+        </div>
+        <div className="section-title">سهم کارفرما</div>
+        <div style={grid}>{field(['insuranceEmployer', 'بیمه سهم کارفرما'])}</div>
+        <Form.Item name="note" label="توضیح"><Input /></Form.Item>
+        <p style={{ fontWeight: 700 }}>جمع مزایا: {money(gross)} | جمع کسورات: {money(deductions)} | مانده پرداختی: {money(gross - deductions)} ریال</p>
+        <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>ردیفی که دستی ویرایش شود با «محاسبه حقوق این ماه» عوض نمی‌شود.</p>
+      </Form>
     </Modal>
   )
 }
@@ -94,6 +141,7 @@ function Runs() {
   const [activeId, setActiveId] = useState(null)
   const { data: run, reload: reloadRun } = useFetch(activeId ? `/payroll/runs/${activeId}` : null, [activeId])
   const [slip, setSlip] = useState(null)
+  const [editing, setEditing] = useState(null)
   const [paying, setPaying] = useState(null)
   const action = useAction()
   useEffect(() => { if (!activeId && runs?.length) setActiveId(runs[0].id) }, [runs, activeId])
@@ -101,9 +149,15 @@ function Runs() {
   const itemColumns = [
     col('کد پرسنلی', 'code'), col('نام و نام خانوادگی', 'fullName'), col('کد ملی', 'nationalCode'), col('شماره حساب', 'accountNumber'), col('نام شعبه', 'branchName'),
     col('مجموع ساعت کاری', 'expectedMinutes', 'minutes'), col('برایند کار', 'resultMinutes', 'minutes'), col('اضافه‌کاری', 'overtimeMinutes', 'minutes'), col('کسر کار', 'shortageMinutes', 'minutes'), col('مرخصی', 'leaveMinutes', 'minutes'),
-    col('حقوق پایه', 'baseSalary', 'money'), col('مسکن', 'housing', 'money'), col('بن', 'food', 'money'), col('حق اولاد', 'child', 'money'), col('مبلغ اضافه‌کاری', 'overtimeAmount', 'money'), col('تسویه مرخصی', 'leavePayout', 'money'), col('جمع مزایا', 'gross', 'money'),
-    col('مبلغ کسر کار', 'shortageAmount', 'money'), col('کسورات بیمه', 'insuranceEmployee', 'money'), col('مالیات', 'tax', 'money'), col('کسورات نهار', 'lunch', 'money'), col('مساعده', 'advance', 'money'), col('مانده پرداختی', 'net', 'money'),
-    { title: 'فیش', key: 's', noExport: true, render: (_, r) => <Button size="small" icon={<PrinterOutlined />} aria-label="فیش حقوقی" onClick={() => setSlip(r.id)} /> },
+    col('حقوق پایه', 'baseSalary', 'money'), col('مسکن', 'housing', 'money'), col('بن', 'food', 'money'), col('حق اولاد', 'child', 'money'), col('مبلغ اضافه‌کاری', 'overtimeAmount', 'money'), col('عیدی و پاداش', 'bonus', 'money'), col('سنوات', 'severance', 'money'), col('سایر مزایا', 'otherAddition', 'money'), col('تسویه مرخصی', 'leavePayout', 'money'), col('جمع مزایا', 'gross', 'money'),
+    col('مبلغ کسر کار', 'shortageAmount', 'money'), col('کسورات بیمه', 'insuranceEmployee', 'money'), col('مالیات', 'tax', 'money'), col('کسورات نهار', 'lunch', 'money'), col('مساعده', 'advance', 'money'), col('سایر کسورات', 'otherDeduction', 'money'), col('مانده پرداختی', 'net', 'money'),
+    { title: 'دستی', dataIndex: 'manual', noExport: true, render: (m) => (m ? <Tag color="gold">دستی</Tag> : '') },
+    { title: 'فیش', key: 's', noExport: true, render: (_, r) => (
+      <Space size={4}>
+        {run?.status === 'DRAFT' && <Button size="small" onClick={() => setEditing(r)}>ویرایش دستی</Button>}
+        <Button size="small" icon={<PrinterOutlined />} aria-label="فیش حقوقی" onClick={() => setSlip(r.id)} />
+      </Space>
+    ) },
   ]
   const items = run?.items || []
   const exportBank = () => exportExcel(`پرداخت گروهی ${run.jalaliMonth}-${run.jalaliYear}`, [col('نام و نام خانوادگی', 'fullName'), col('کد ملی', 'nationalCode'), col('نام بانک', 'bankName'), col('شماره حساب', 'accountNumber'), col('شماره شبا', 'sheba'), col('مبلغ', 'net', 'money')], items)
@@ -138,6 +192,7 @@ function Runs() {
           <DataTable title={`حقوق ${MONTHS[run.jalaliMonth - 1]} ${run.jalaliYear}`} columns={itemColumns} rows={items} loading={loading} onReload={reloadRun} />
         </>
       )}
+      <ItemEdit item={editing} onClose={(c) => { setEditing(null); if (c) { reload(); reloadRun() } }} />
       <Payslip id={slip} onClose={() => setSlip(null)} />
       <PayModal run={paying} onClose={(c) => { setPaying(null); if (c) reload() }} />
     </>
@@ -157,7 +212,7 @@ function Config() {
   }, [row, form])
   return (
     <>
-      {row?.provisional && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="این اعداد موقت‌اند" description="نرخ‌ها و مبالغ را از روی داکومنت فرمول‌های کارفرما وارد کنید. با ذخیره‌ی این فرم، علامت موقت برداشته می‌شود." />}
+      {row?.provisional && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="این اعداد پیش‌فرض‌اند" description="نرخ‌ها و مبالغ قانونی این سال را وارد و ذخیره کنید. هر ردیف حقوق را هم می‌توانید بعد از محاسبه دستی ویرایش کنید." />}
       <Space style={{ marginBottom: 12 }}>
         سال: <Select value={year} onChange={setYear} style={{ width: 100 }} aria-label="سال" options={[year - 1, year, year + 1].map((y) => ({ value: y, label: faDigits(y) }))} />
         {!row && <span style={{ color: '#4a4a4a' }}>برای این سال هنوز چیزی ثبت نشده است</span>}

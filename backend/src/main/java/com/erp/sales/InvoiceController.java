@@ -100,7 +100,7 @@ public class InvoiceController {
         LocalDate date = Vals.reqDate(in, "docDate");
         boolean official = Vals.bool(in.get("official"));
         boolean priceFinal = Vals.bool(in.getOrDefault("priceFinal", false));
-        BigDecimal discount = Vals.dec(in.get("discount"));
+        BigDecimal discount = Vals.nonNeg(in.get("discount"), "تخفیف");
         var wlines = db.list("SELECT wl.*, pr.kind FROM waybill_line wl JOIN product pr ON pr.id = wl.product_id WHERE wl.waybill_id = :w ORDER BY wl.row_no", "w", waybillId);
         Map<Long, BigDecimal> priceOf = prices(Vals.rows(in, "lines"));
 
@@ -143,7 +143,7 @@ public class InvoiceController {
                 Posting.Line.cr(settings.account("party"), Vals.lng(w.get("partyId")), total),
                 Posting.Line.cr(settings.account("transport_payable"), transportRial)));
         if (voucher != null) db.update("invoice", id, "voucher_id", voucher);
-        for (var l : wlines) costing.recalcDownstream(Vals.lng(l.get("lotId")));
+        for (var l : wlines) costing.recalcDownstream(Vals.lng(l.get("lotId")), date);
         stock.trueUpInventory(date, "invoice", id);
         return Result.of(id, warnings);
     }
@@ -195,7 +195,7 @@ public class InvoiceController {
         if (diff.signum() > 0) vl.add(Posting.Line.cr(partyAcc, partyId, diff));
         if (diff.signum() < 0) vl.add(Posting.Line.dr(partyAcc, partyId, diff.negate()));
         posting.auto(date, "invoice", id, "قطعی شدن قیمت فاکتور خرید " + inv.get("number"), vl);
-        for (var l : lines) costing.recalcDownstream(Vals.lng(l.get("lotId")));
+        for (var l : lines) costing.recalcDownstream(Vals.lng(l.get("lotId")), date);
         stock.trueUpInventory(date, "invoice", id);
         return Result.ok(id);
     }
@@ -221,8 +221,8 @@ public class InvoiceController {
         String currency = String.valueOf(in.getOrDefault("currency", "IRR"));
         BigDecimal rate = "IRR".equals(currency) ? BigDecimal.ONE : Vals.dec(in.get("exchangeRate"));
         if (!Vals.pos(rate)) throw ApiException.bad("نرخ ارز را وارد کنید");
-        BigDecimal discount = Vals.dec(in.get("discount"));
-        BigDecimal shipping = Vals.dec(in.get("shippingCost"));
+        BigDecimal discount = Vals.nonNeg(in.get("discount"), "تخفیف");
+        BigDecimal shipping = Vals.nonNeg(in.get("shippingCost"), "هزینه حمل");
         String payer = String.valueOf(in.getOrDefault("shippingPayer", "US"));
         Map<Long, BigDecimal> priceOf = prices(Vals.rows(in, "lines"));
         var wlines = db.list("""
@@ -288,7 +288,7 @@ public class InvoiceController {
         if (lines.isEmpty()) throw ApiException.bad("حداقل یک ردیف لازم است");
         String currency = String.valueOf(in.getOrDefault("currency", "IRR"));
         BigDecimal rate = "IRR".equals(currency) ? BigDecimal.ONE : Vals.dec(in.get("exchangeRate"));
-        BigDecimal discount = Vals.dec(in.get("discount"));
+        BigDecimal discount = Vals.nonNeg(in.get("discount"), "تخفیف");
         BigDecimal subtotal = BigDecimal.ZERO;
         for (var l : lines) subtotal = subtotal.add(Vals.dec(l.get("quantity")).multiply(Vals.dec(l.get("unitPrice"))));
         BigDecimal total = subtotal.subtract(discount);
@@ -367,7 +367,7 @@ public class InvoiceController {
         if ("PURCHASE".equals(inv.get("kind"))) {
             for (var l : db.list("SELECT lot_id FROM invoice_line WHERE invoice_id = :i", "i", id)) {
                 db.exec("UPDATE lot SET unit_price = 0, transport_unit = 0, unit_cost = 0, price_status = 'NONE' WHERE id = :l", "l", l.get("lotId"));
-                costing.recalcDownstream(Vals.lng(l.get("lotId")));
+                costing.recalcDownstream(Vals.lng(l.get("lotId")), date);
             }
         }
         if ("SALE_RETURN".equals(inv.get("kind"))) {

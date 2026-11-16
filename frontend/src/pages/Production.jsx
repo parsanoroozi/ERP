@@ -7,6 +7,7 @@ import JDate from '../components/JDate.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
 import { LABELS, faDigits, jdate, money, num, todayIso } from '../lib/format.js'
+import PrintHeader from '../components/PrintHeader.jsx'
 
 function StartForm({ open, onClose }) {
   const [form] = Form.useForm()
@@ -64,6 +65,7 @@ function StartForm({ open, onClose }) {
 function CompleteForm({ run: production, onClose }) {
   const [form] = Form.useForm()
   const run = useAction()
+  const perm = usePerm()
   const types = useOptions('/master/product-types', 'name', (t) => t.active && t.stage !== 'RAW')
   const supplies = useOptions('/products?kind=SUPPLY')
   const packOptions = Object.entries(LABELS.pack).map(([value, label]) => ({ value, label }))
@@ -115,6 +117,7 @@ function CompleteForm({ run: production, onClose }) {
                   <Form.Item name={[name, 'countValue']} label="شمارش"><QtyInput min={0} style={{ width: 70 }} /></Form.Item>
                   <Form.Item name={[name, 'color']} label="رنگ"><Input style={{ width: 70 }} /></Form.Item>
                   <Form.Item name={[name, 'sizeLabel']} label="سایز"><Input style={{ width: 70 }} /></Form.Item>
+                  {perm.finance && <Form.Item name={[name, 'unitCost']} label="قیمت تمام‌شده هر کیلو"><MoneyInput style={{ width: 150 }} /></Form.Item>}
                   <Form.Item label=" "><Button type="text" danger icon={<DeleteOutlined />} aria-label="حذف ردیف" onClick={() => remove(name)} /></Form.Item>
                 </div>
               ))}
@@ -122,9 +125,57 @@ function CompleteForm({ run: production, onClose }) {
             </>
           )}
         </Form.List>
-        <p style={{ color: '#4a4a4a', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.</p>
+        <p style={{ color: '#4a4a4a', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.{perm.finance ? ' قیمت تمام‌شده را دستی وارد کنید؛ اگر الان مشخص نیست خالی بگذارید و بعداً از دکمه‌ی «قیمت تمام‌شده» وارد کنید.' : ''}</p>
       </Form>
     </Drawer>
+  )
+}
+
+/** The accountant types the cost of each output by hand; nothing is calculated for them except the totals shown for comparison. */
+function CostForm({ id, onClose }) {
+  const [form] = Form.useForm()
+  const run = useAction()
+  const { data: r } = useFetch(id ? `/production/${id}` : null, [id])
+  useEffect(() => {
+    if (r) form.setFieldsValue({ docDate: todayIso(), outputs: r.outputs.map((o) => ({ id: o.id, unitCost: o.unitCost ?? undefined })) })
+  }, [r, form])
+  const values = Form.useWatch('outputs', form) || []
+  const outputTotal = (r?.outputs || []).reduce((s, o, i) => s + Math.round(Number(o.quantity) * (Number(values[i]?.unitCost) || 0)), 0)
+  const inputTotal = r ? Number(r.inputCost) + Number(r.supplyCost) + Number(r.sideCosts) : 0
+  return (
+    <Modal open={!!id} title={r ? `قیمت تمام‌شده‌ی تولید ${r.number}` : 'قیمت تمام‌شده'} width={760} okText="ثبت قیمت‌ها" cancelText="انصراف" destroyOnClose maskClosable={false}
+      onCancel={() => onClose(false)}
+      onOk={async () => {
+        const v = await form.validateFields()
+        const done = await run(() => api.put(`/production/${id}/costs`, v))
+        if (done) onClose(true)
+      }}>
+      {r && (
+        <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
+          <div className="cards">
+            <Stat label="بهای ورودی‌ها + ملزومات + جانبی" value={inputTotal} />
+            <Stat label="جمع قیمت خروجی‌ها" value={outputTotal} />
+            <Stat label="اختلاف" value={outputTotal - inputTotal} />
+          </div>
+          <Form.Item name="docDate" label="تاریخ سند اصلاح" rules={[{ required: true, message: 'الزامی' }]}><JDate /></Form.Item>
+          <Form.List name="outputs">
+            {(fields) => fields.map(({ key, name }) => {
+              const o = r.outputs[name]
+              return (
+                <div className="line-row" key={key}>
+                  <Form.Item label="سریال تولید"><span dir="ltr">{o.refCode}</span></Form.Item>
+                  <Form.Item label="نوع">{o.productType}</Form.Item>
+                  <Form.Item label="وزن (کیلو)">{num(o.quantity)}</Form.Item>
+                  <Form.Item name={[name, 'unitCost']} label="قیمت تمام‌شده هر کیلو"><MoneyInput style={{ width: 170 }} /></Form.Item>
+                  <Form.Item label="جمع">{money(Number(o.quantity) * (Number(values[name]?.unitCost) || 0))}</Form.Item>
+                </div>
+              )
+            })}
+          </Form.List>
+          <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>اختلاف بین قیمت خروجی‌ها و بهای ورودی‌ها به حساب «اختلاف قیمت تمام‌شده تولید» می‌رود. اگر بخشی از این کالا قبلاً فروخته شده باشد، بهای تمام‌شده‌ی فروش آن هم اصلاح می‌شود.</p>
+        </Form>
+      )}
+    </Modal>
   )
 }
 
@@ -137,6 +188,7 @@ function RunDoc({ id, onClose }) {
     <Modal open={!!id} onCancel={onClose} width={960} footer={<Space className="no-print"><PrintButton /><Button onClick={onClose}>بستن</Button></Space>}>
       {r && (
         <div className="print-area doc">
+          <PrintHeader />
           <h2>گزارش تولید {r.number}</h2>
           <div className="meta">
             <div>اپراتور تولید: {r.operatorName}</div>
@@ -158,16 +210,18 @@ function RunDoc({ id, onClose }) {
           </table>
           <table>
             <thead><tr><th>سریال تولید</th><th>نوع</th><th>بسته‌بندی</th><th>تعداد بسته</th><th>وزن</th><th>کیل</th><th>شمارش</th>{finance && <th>قیمت تمام‌شده هر کیلو</th>}{finance && <th>جمع</th>}</tr></thead>
-            <tbody>{r.outputs.map((o) => <tr key={o.id}><td dir="ltr" style={{ textAlign: 'right' }}>{o.refCode}</td><td>{o.productType}</td><td>{LABELS.pack[o.packCategory]}</td><td>{num(o.packs)}</td><td>{num(o.quantity)}</td><td>{num(o.kil)}</td><td>{num(o.countValue)}</td>{finance && <td>{money(o.unitCost)}</td>}{finance && <td>{money(o.totalCost)}</td>}</tr>)}</tbody>
+            <tbody>{r.outputs.map((o) => <tr key={o.id}><td dir="ltr" style={{ textAlign: 'right' }}>{o.refCode}</td><td>{o.productType}</td><td>{LABELS.pack[o.packCategory]}</td><td>{num(o.packs)}</td><td>{num(o.quantity)}</td><td>{num(o.kil)}</td><td>{num(o.countValue)}</td>{finance && <td>{o.unitCost == null ? 'وارد نشده' : money(o.unitCost)}</td>}{finance && <td>{money(o.totalCost)}</td>}</tr>)}</tbody>
           </table>
           {finance && (
             <div className="meta" style={{ marginTop: 12 }}>
               <div>بهای ورودی‌ها: {money(r.inputCost)} ریال</div>
               <div>سهم هزینه حمل (داخل بها): {money(r.transportCost)} ریال</div>
+              <div>ملزومات مصرفی: {money(r.supplyCost)} ریال</div>
               <div>هزینه‌های جانبی: {money(r.sideCosts)} ریال</div>
+              <div>جمع قیمت خروجی‌ها: {money(r.outputs.reduce((s, o) => s + Number(o.totalCost), 0))} ریال</div>
             </div>
           )}
-          {finance && r.outputs.some((o) => o.priceStatus && o.priceStatus !== 'FINAL') && <Alert className="no-print" type="warning" showIcon style={{ marginTop: 10 }} message="قیمت خرید هنوز قطعی نیست؛ این قیمت تمام‌شده موقت است و با قطعی شدن قیمت خودکار اصلاح می‌شود." />}
+          {finance && r.costMissing && <Alert className="no-print" type="warning" showIcon style={{ marginTop: 10 }} message="قیمت تمام‌شده‌ی بعضی خروجی‌ها هنوز وارد نشده است." />}
         </div>
       )}
     </Modal>
@@ -180,6 +234,7 @@ export default function Production() {
   const [startOpen, setStartOpen] = useState(false)
   const [completing, setCompleting] = useState(null)
   const [viewId, setViewId] = useState(null)
+  const [costId, setCostId] = useState(null)
   const columns = [
     col('شماره', 'number'),
     col('تاریخ', 'docDate', 'date'),
@@ -191,10 +246,11 @@ export default function Production() {
     col('وزن ورودی', 'inputWeight', 'qty'),
     col('وزن خروجی', 'outputWeight', 'qty'),
     col('اختلاف', 'imbalance', 'qty'),
-    { title: 'وضعیت', dataIndex: 'status', noExport: true, render: (v) => (v === 'COMPLETED' ? <Tag color="green">تکمیل شده</Tag> : <Tag color="gold">در حال انجام</Tag>) },
+    { title: 'وضعیت', dataIndex: 'status', noExport: true, render: (v, r) => (v !== 'COMPLETED' ? <Tag color="gold">در حال انجام</Tag> : perm.finance && r.costMissing ? <Tag color="red">بدون قیمت تمام‌شده</Tag> : <Tag color="green">تکمیل شده</Tag>) },
     { title: '', key: 'ops', noExport: true, render: (_, r) => (
       <Space size={4}>
         {r.status === 'IN_PROGRESS' && perm.stockWrite && <Button size="small" type="primary" onClick={() => setCompleting(r)}>تکمیل</Button>}
+        {r.status === 'COMPLETED' && perm.finance && <Button size="small" type={r.costMissing ? 'primary' : 'default'} onClick={() => setCostId(r.id)}>قیمت تمام‌شده</Button>}
         <Button size="small" icon={<EyeOutlined />} aria-label="مشاهده" onClick={() => setViewId(r.id)} />
       </Space>
     ) },
@@ -205,6 +261,7 @@ export default function Production() {
         extra={perm.stockWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>نوبت تولید جدید</Button>} />
       <StartForm open={startOpen} onClose={(id) => { setStartOpen(false); if (id) reload() }} />
       <CompleteForm run={completing} onClose={(c) => { const id = completing?.id; setCompleting(null); if (c) { reload(); setViewId(id) } }} />
+      <CostForm id={costId} onClose={(c) => { setCostId(null); if (c) reload() }} />
       <RunDoc id={viewId} onClose={() => setViewId(null)} />
     </>
   )
