@@ -104,7 +104,7 @@ public class MasterController {
                 : "PETTY".equals(db.byId("cash_box", id).get("kind")) ? "petty" : "cash");
         long equity = settings.account("opening_equity");
         java.math.BigDecimal abs = diff.abs();
-        posting.auto(java.time.LocalDate.now(), "opening", id, "موجودی اول دوره " + r.table(), diff.signum() > 0
+        posting.auto(posting.startDate() != null && java.time.LocalDate.now().isAfter(posting.startDate()) ? posting.startDate() : java.time.LocalDate.now(), "opening", id, "موجودی اول دوره " + r.table(), diff.signum() > 0
                 ? List.of(com.erp.accounting.Posting.Line.dr(money, abs), com.erp.accounting.Posting.Line.cr(equity, abs))
                 : List.of(com.erp.accounting.Posting.Line.dr(equity, abs), com.erp.accounting.Posting.Line.cr(money, abs)));
     }

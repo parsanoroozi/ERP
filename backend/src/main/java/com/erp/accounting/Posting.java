@@ -79,7 +79,20 @@ public class Posting {
     }
 
     /** Nothing may be posted or voided inside a closed period. */
+    /** First day of using the system, or null when not set. */
+    public LocalDate startDate() {
+        String v = db.scalar(String.class, "SELECT value FROM setting WHERE key = 'system.start_date'");
+        return v == null || v.isBlank() ? null : LocalDate.parse(v);
+    }
+
+    public void requireAfterStart(LocalDate date) {
+        LocalDate start = startDate();
+        if (start != null && date.isBefore(start))
+            throw ApiException.bad("کار با سامانه از " + com.erp.common.Jalali.format(start) + " شروع شده است؛ تاریخ " + com.erp.common.Jalali.format(date) + " قبل از آن است");
+    }
+
     public void requireOpen(LocalDate date) {
+        requireAfterStart(date);
         LocalDate locked = lockedUntil();
         if (locked != null && !date.isAfter(locked))
             throw ApiException.conflict("دفاتر تا تاریخ " + com.erp.common.Jalali.format(locked) + " بسته است؛ سند با تاریخ " + com.erp.common.Jalali.format(date) + " ثبت یا باطل نمی‌شود");

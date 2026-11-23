@@ -167,6 +167,8 @@ public class AccountingController {
         out.put("runsWithoutCost", db.dec("""
                 SELECT count(DISTINCT o.run_id) FROM production_output o JOIN production_run r ON r.id = o.run_id JOIN product p ON p.id = o.product_id
                 LEFT JOIN product_type pt ON pt.id = p.product_type_id WHERE r.status = 'COMPLETED' AND o.unit_cost IS NULL AND COALESCE(pt.bears_cost, TRUE)"""));
+        out.put("mixesWithoutCost", db.dec("SELECT count(*) FROM lot WHERE source = 'MIX' AND price_status = 'NONE' AND NOT cost_pending"));
+        out.put("costApprovals", db.dec("SELECT (SELECT count(*) FROM production_run WHERE cost_pending) + (SELECT count(*) FROM lot WHERE cost_pending)"));
         out.put("provisionalPrices", db.dec("SELECT count(*) FROM invoice WHERE kind = 'PURCHASE' AND status = 'ACTIVE' AND NOT price_final"));
         return out;
     }

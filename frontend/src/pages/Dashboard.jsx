@@ -97,6 +97,14 @@ export default function Dashboard() {
           <Alert type="warning" showIcon message={`${d.runsWithoutCost} نوبت تولید هنوز قیمت تمام‌شده ندارد`}
             action={<Button size="small" onClick={() => nav('/production')}>وارد کردن</Button>} />
         )}
+        {perm.admin && Number(d.costApprovals) > 0 && (
+          <Alert type="warning" showIcon message={`${d.costApprovals} قیمت تمام‌شده منتظر تأیید شماست`}
+            action={<Button size="small" type="primary" onClick={() => nav('/production')}>بررسی</Button>} />
+        )}
+        {Number(d.mixesWithoutCost) > 0 && (
+          <Alert type="warning" showIcon message={`${d.mixesWithoutCost} میکس هنوز قیمت تمام‌شده ندارد`}
+            action={<Button size="small" onClick={() => nav('/production')}>وارد کردن</Button>} />
+        )}
         {Number(d.provisionalPrices) > 0 && (
           <Alert type="info" showIcon message={`${d.provisionalPrices} فاکتور خرید با قیمت موقت داریم که باید در پایان سال مالی قطعی شود`}
             action={<Button size="small" onClick={() => nav('/invoices/PURCHASE')}>مشاهده</Button>} />

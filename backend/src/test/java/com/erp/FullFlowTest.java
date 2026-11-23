@@ -126,11 +126,11 @@ class FullFlowTest {
         molavi = idOf("SELECT id FROM warehouse WHERE name='مولوی - بسته‌بندی آماده'");
         almond = idOf("SELECT id FROM commodity WHERE name='بادام'");
         withShell = idOf("SELECT id FROM product_type WHERE name='با پوست'");
-        grade1 = idOf("SELECT id FROM product_type WHERE name='مغز درجه 1'");
-        grade2 = idOf("SELECT id FROM product_type WHERE name='مغز درجه 2'");
+        grade1 = idOf("SELECT id FROM product_type WHERE name='سرند 1'");
+        grade2 = idOf("SELECT id FROM product_type WHERE name='سرند 2'");
         lepe = idOf("SELECT id FROM product_type WHERE name='لپه'");
         shell = idOf("SELECT id FROM product_type WHERE name='پوست'");
-        waste = idOf("SELECT id FROM product_type WHERE name='ضایعات'");
+        waste = idOf("SELECT id FROM product_type WHERE name='خاک و ضایعات'");
         shahroudi = idOf("SELECT id FROM variety WHERE name='شاهرودی'");
         carton = idOf("SELECT id FROM product WHERE sku='SUP-CARTON-10'");
         cashBox = idOf("SELECT id FROM cash_box WHERE kind='CASH'");
@@ -182,7 +182,9 @@ class FullFlowTest {
                 m("productTypeId", lepe, "packCategory", "UNPACKED", "quantity", 48, "packs", 1, "unitCost", 3500),
                 m("productTypeId", waste, "packCategory", "DESTROY", "quantity", 2, "packs", 1))));
         assertThat(done.get("warnings").toString()).doesNotContain("اختلاف وزن").doesNotContain("وارد نشده"); // input equals output and every cost was typed in
-        assertThat(jdbc.queryForList("SELECT ref_code FROM lot WHERE source='PRODUCTION' ORDER BY id", String.class)).containsExactly("100-130-P", "100-60-A", "100-5-B", "100-1LN", "100-0");
+        assertThat(jdbc.queryForList("SELECT ref_code FROM lot WHERE source='PRODUCTION' ORDER BY id", String.class)).containsExactly("100-130-P", "100-60-A", "100-5-B", "100-1LN", "100-1-Z");
+        assertThat(jdbc.queryForList("SELECT ref_suffix FROM product_type WHERE name IN ('سرند 1','سرند 2','سرند 3','لپه','چشمی','خاک و ضایعات') ORDER BY sort_order", String.class))
+                .containsExactly("A", "B", "C", "L", "CH", "Z");
         assertThat(dec("SELECT SUM(quantity) FROM stock_movement WHERE warehouse_id=? AND type='PRODUCTION_IN'", production)).isEqualByComparingTo("1500");
         // Cartons left the supplies warehouse.
         assertThat(dec("SELECT SUM(quantity) FROM stock_movement WHERE product_id=? AND warehouse_id=?", carton, supplies)).isEqualByComparingTo("40");
@@ -318,7 +320,13 @@ class FullFlowTest {
         long lepeLot = idOf("SELECT id FROM lot WHERE ref_code='100-1LN'");
         long mix = post("/api/stock/mix", m("warehouseId", production, "docDate", today, "packs", 2, "sources", List.of(m("lotId", lepeLot, "quantity", 48)))).get("id").asLong();
         assertThat(dec("SELECT SUM(quantity) FROM stock_movement WHERE lot_id=?", mix)).isEqualByComparingTo("48");
-        assertThat(dec("SELECT unit_cost FROM lot WHERE id=?", mix)).isEqualByComparingTo(dec("SELECT unit_cost FROM lot WHERE id=?", lepeLot));
+        assertThat(jdbc.queryForObject("SELECT price_status FROM lot WHERE id=?", String.class, mix)).isEqualTo("NONE");
+        assertThat(get("/api/accounting/dashboard").get("mixesWithoutCost").asInt()).isEqualTo(1);
+        assertBooksTie();
+        call(put0("/api/stock/mixes/" + mix + "/cost"), admin, m("docDate", today, "unitCost", 3600), 200);
+        assertThat(dec("SELECT unit_cost FROM lot WHERE id=?", mix)).isEqualByComparingTo("3600");
+        assertThat(jdbc.queryForObject("SELECT price_status FROM lot WHERE id=?", String.class, mix)).isEqualTo("FINAL");
+        assertThat(get("/api/stock/mixes").get(0).get("inputValue").decimalValue()).isEqualByComparingTo("168000");
         assertBooksTie();
 
         // Customer returns 10 kg.
@@ -571,17 +579,20 @@ class FullFlowTest {
     void closingTheFiscalYear() throws Exception {
         long rent = idOf("SELECT id FROM account WHERE code='5202'");
         Map<String, Object> expense = m("category", "EXPENSE", "docDate", today, "amount", 1000, "bankAccountId", bank, "expenseAccountId", rent, "description", "آزمایش قفل");
-        long year = post("/api/fiscal/years", m("title", "سال مالی ۱۴۰۵", "startDate", "2026-03-21", "endDate", "2027-03-20")).get("id").asLong();
+        long first = idOf("SELECT id FROM fiscal_year WHERE start_date=DATE '2025-05-22'");
+        long year = idOf("SELECT id FROM fiscal_year WHERE start_date=DATE '2026-05-22' AND end_date=DATE '2027-05-21'");
         call(post0("/api/fiscal/years"), admin, m("title", "هم‌پوشان", "startDate", "2026-06-01", "endDate", "2027-06-01"), 409);
-        BigDecimal profit = get("/api/fiscal/profit-loss?from=2026-03-21&to=2027-03-20").get("profit").decimalValue();
+        BigDecimal profit = get("/api/fiscal/profit-loss?from=2026-05-22&to=2027-05-21").get("profit").decimalValue();
         assertThat(profit).isNotEqualByComparingTo("0");
 
+        call(post0("/api/fiscal/years/" + year + "/close"), admin, null, 409); // 1404 is still open
+        post("/api/fiscal/years/" + first + "/close", null);
         JsonNode closed = post("/api/fiscal/years/" + year + "/close", null);
         assertThat(closed.get("data").get("profit").decimalValue()).isEqualByComparingTo(profit);
         // Income and expense accounts are empty, the result sits in retained earnings, and the report still shows the year.
         assertThat(dec("SELECT COALESCE(SUM(l.debit-l.credit),0) FROM voucher_line l JOIN voucher v ON v.id=l.voucher_id JOIN account a ON a.id=l.account_id WHERE v.status='POSTED' AND a.type IN ('INCOME','EXPENSE')")).isEqualByComparingTo("0");
         assertThat(dec("SELECT SUM(l.credit-l.debit) FROM voucher_line l JOIN voucher v ON v.id=l.voucher_id JOIN account a ON a.id=l.account_id WHERE v.status='POSTED' AND a.code='3102'")).isEqualByComparingTo(profit);
-        assertThat(get("/api/fiscal/profit-loss?from=2026-03-21&to=2027-03-20").get("profit").decimalValue()).isEqualByComparingTo(profit);
+        assertThat(get("/api/fiscal/profit-loss?from=2026-05-22&to=2027-05-21").get("profit").decimalValue()).isEqualByComparingTo(profit);
         assertBooksTie();
 
         // Nothing can be posted or voided inside the closed year; the day after it is open.
@@ -590,16 +601,18 @@ class FullFlowTest {
         call(post0("/api/fiscal/years/" + year + "/close"), admin, null, 409);
         call(put0("/api/fiscal/lock"), admin, m("until", "2026-12-01"), 409);
         Map<String, Object> nextYear = new LinkedHashMap<>(expense);
-        nextYear.put("docDate", "2027-03-21");
+        nextYear.put("docDate", "2027-05-22");
         post("/api/treasury/tx", nextYear);
 
+        // Reopening steps the lock back to the end of 1404, which stays closed.
         post("/api/fiscal/years/" + year + "/reopen", null);
         post("/api/treasury/tx", expense);
-        assertThat(get("/api/fiscal/years").get("lockedUntil")).isNull();
-        // A month-end lock by hand works the same way and can be lifted.
+        assertThat(get("/api/fiscal/years").get("lockedUntil").asText()).isEqualTo("2026-05-21");
+        // A month-end lock by hand works the same way and can be stepped back, but not past a closed year.
         call(put0("/api/fiscal/lock"), admin, m("until", today), 200);
         call(post0("/api/treasury/tx"), admin, expense, 409);
-        call(put0("/api/fiscal/lock"), admin, m("until", ""), 200);
+        call(put0("/api/fiscal/lock"), admin, m("until", ""), 409);
+        call(put0("/api/fiscal/lock"), admin, m("until", "2026-05-21"), 200);
         post("/api/treasury/tx", expense);
         assertBooksTie();
     }
@@ -654,5 +667,50 @@ class FullFlowTest {
         vouchers = idOf("SELECT count(*) FROM voucher");
         assertThat(idOf("SELECT count(*) FROM voucher")).isEqualTo(vouchers);
         assertBooksTie();
+    }
+
+    /** Q2: an accountant's cost price waits for the CEO or a super admin; Q9: nothing is dated before 1404/10/01. */
+    @Test @Order(19)
+    void accountantCostsWaitForApprovalAndStartDate() throws Exception {
+        post("/api/users", m("username", "hesab2", "fullName", "حسابدار دوم", "role", "ACCOUNTANT", "password", "account-pass-2"));
+        String accountant = call(post0("/api/auth/login"), null, m("username", "hesab2", "password", "account-pass-2"), 200).get("token").asText();
+        long g1Out = idOf("SELECT o.id FROM production_output o JOIN lot l ON l.id=o.lot_id WHERE l.ref_code='100-60-A'");
+        BigDecimal before = dec("SELECT unit_cost FROM lot WHERE ref_code='100-60-A'");
+        long vouchers = idOf("SELECT count(*) FROM voucher");
+
+        JsonNode proposed = call(put0("/api/production/" + runId + "/costs"), accountant, m("docDate", today, "outputs", List.of(m("id", g1Out, "unitCost", 4800))), 200);
+        assertThat(proposed.get("warnings").toString()).contains("منتظر تأیید");
+        assertThat(dec("SELECT unit_cost FROM lot WHERE ref_code='100-60-A'")).isEqualByComparingTo(before);
+        assertThat(idOf("SELECT count(*) FROM voucher")).isEqualTo(vouchers);
+        assertThat(get("/api/accounting/dashboard").get("costApprovals").asInt()).isEqualTo(1);
+        call(post0("/api/production/" + runId + "/costs/approve"), accountant, m("docDate", today), 403);
+
+        // Rejecting throws the proposal away; a new one is approved and only then posted.
+        post("/api/production/" + runId + "/costs/reject", null);
+        assertThat(get("/api/accounting/dashboard").get("costApprovals").asInt()).isZero();
+        call(post0("/api/production/" + runId + "/costs/approve"), admin, m("docDate", today), 409);
+        call(put0("/api/production/" + runId + "/costs"), accountant, m("docDate", today, "outputs", List.of(m("id", g1Out, "unitCost", 4800))), 200);
+        JsonNode approved = post("/api/production/" + runId + "/costs/approve", m("docDate", today));
+        assertThat(approved.get("data").get("costPending").asBoolean()).isFalse();
+        assertThat(dec("SELECT unit_cost FROM lot WHERE ref_code='100-60-A'")).isEqualByComparingTo("4800");
+        assertThat(jdbc.queryForObject("SELECT cost_approved_by FROM production_run WHERE id=?", String.class, runId)).isEqualTo("kian");
+        // Other outputs kept their costs.
+        assertThat(dec("SELECT unit_cost FROM lot WHERE ref_code='100-130-P'")).isEqualByComparingTo("100");
+        assertBooksTie();
+
+        // Mixes follow the same rule.
+        long mix = idOf("SELECT max(id) FROM lot WHERE source='MIX'");
+        call(put0("/api/stock/mixes/" + mix + "/cost"), accountant, m("unitCost", 3900), 200);
+        assertThat(dec("SELECT unit_cost FROM lot WHERE id=?", mix)).isEqualByComparingTo("3600");
+        post("/api/stock/mixes/" + mix + "/cost/approve", m("docDate", today));
+        assertThat(dec("SELECT unit_cost FROM lot WHERE id=?", mix)).isEqualByComparingTo("3900");
+        assertBooksTie();
+
+        // Q9: documents and stock moves before the start date are refused.
+        long rent = idOf("SELECT id FROM account WHERE code='5202'");
+        assertThat(call(post0("/api/treasury/tx"), admin, m("category", "EXPENSE", "docDate", "2025-12-21", "amount", 1000, "bankAccountId", bank, "expenseAccountId", rent), 400)
+                .get("message").asText()).contains("شروع شده");
+        call(post0("/api/waybills"), admin, m("direction", "IN", "docDate", "2025-12-21", "warehouseId", raw, "partyId", supplier, "lines", List.of(m("productId", carton, "grossWeight", 1))), 400);
+        assertThat(jdbc.queryForObject("SELECT value FROM setting WHERE key='company.name'", String.class)).isEqualTo("Golden Mamra");
     }
 }

@@ -310,6 +310,9 @@ export function ExcelImport() {
   const [kind, setKind] = useState('parties')
   const [sheet, setSheet] = useState(null)
   const [docDate, setDocDate] = useState(todayIso())
+  const { data: settings } = useFetch('/settings')
+  const start = (settings || []).find((x) => x.key === 'system.start_date')?.value
+  useEffect(() => { if (start) setDocDate(start) }, [start])
   const [errors, setErrors] = useState([])
   const run = useAction()
   const { message } = App.useApp()

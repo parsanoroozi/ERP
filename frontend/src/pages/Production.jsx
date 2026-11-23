@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Drawer, Form, Input, Modal, Space, Tag } from 'antd'
-import { DeleteOutlined, EyeOutlined, PlusOutlined } from '@ant-design/icons'
-import DataTable, { col } from '../components/DataTable.jsx'
-import { MoneyInput, PrintButton, QtyInput, SelectBox, Stat, TimeField as TimeInput } from '../components/Fields.jsx'
+import { Alert, Button, Drawer, Form, Input, Modal, Space, Tabs, Tag } from 'antd'
+import { DeleteOutlined, EyeOutlined, FileExcelOutlined, PlusOutlined } from '@ant-design/icons'
+import DataTable, { col, exportExcel } from '../components/DataTable.jsx'
+import { FormModal, MoneyInput, PrintButton, QtyInput, SelectBox, Stat, TimeField as TimeInput } from '../components/Fields.jsx'
 import JDate from '../components/JDate.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
@@ -73,7 +73,7 @@ function CompleteForm({ run: production, onClose }) {
     if (!production) return
     form.resetFields()
     const def = (name, packCategory) => ({ productTypeId: types.find((t) => t.label === name)?.value, packCategory })
-    form.setFieldsValue({ outputs: [def('پوست', 'BAG'), def('مغز درجه 1', 'CARTON'), def('مغز درجه 2', 'BAG'), def('لپه', 'BAG'), def('ضایعات', 'DESTROY')] })
+    form.setFieldsValue({ outputs: [def('پوست', 'BAG'), def('سرند 1', 'CARTON'), def('سرند 2', 'BAG'), def('سرند 3', 'BAG'), def('لپه', 'BAG'), def('چشمی', 'BAG'), def('خاک و ضایعات', 'DESTROY')] })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [production?.id, types.length])
   const outputs = Form.useWatch('outputs', form) || []
@@ -117,7 +117,7 @@ function CompleteForm({ run: production, onClose }) {
                   <Form.Item name={[name, 'countValue']} label="شمارش"><QtyInput min={0} style={{ width: 70 }} /></Form.Item>
                   <Form.Item name={[name, 'color']} label="رنگ"><Input style={{ width: 70 }} /></Form.Item>
                   <Form.Item name={[name, 'sizeLabel']} label="سایز"><Input style={{ width: 70 }} /></Form.Item>
-                  {perm.finance && <Form.Item name={[name, 'unitCost']} label="قیمت تمام‌شده هر کیلو"><MoneyInput style={{ width: 150 }} /></Form.Item>}
+                  {perm.admin && <Form.Item name={[name, 'unitCost']} label="قیمت تمام‌شده هر کیلو"><MoneyInput style={{ width: 150 }} /></Form.Item>}
                   <Form.Item label=" "><Button type="text" danger icon={<DeleteOutlined />} aria-label="حذف ردیف" onClick={() => remove(name)} /></Form.Item>
                 </div>
               ))}
@@ -125,7 +125,7 @@ function CompleteForm({ run: production, onClose }) {
             </>
           )}
         </Form.List>
-        <p style={{ color: '#4a4a4a', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.{perm.finance ? ' قیمت تمام‌شده را دستی وارد کنید؛ اگر الان مشخص نیست خالی بگذارید و بعداً از دکمه‌ی «قیمت تمام‌شده» وارد کنید.' : ''}</p>
+        <p style={{ color: '#4a4a4a', fontSize: 12.5, marginTop: 12 }}>باقی‌مانده‌ی بسته‌نشده را در یک ردیف جدا با بسته‌بندی «کیسه‌نشده» ثبت کنید تا با پارت بعد میکس شود. کد عطف هر خروجی خودکار ساخته می‌شود.{perm.admin ? ' قیمت تمام‌شده را دستی وارد کنید؛ اگر الان مشخص نیست خالی بگذارید و بعداً از دکمه‌ی «قیمت تمام‌شده» وارد کنید.' : ''}</p>
       </Form>
     </Drawer>
   )
@@ -135,21 +135,28 @@ function CompleteForm({ run: production, onClose }) {
 function CostForm({ id, onClose }) {
   const [form] = Form.useForm()
   const run = useAction()
+  const perm = usePerm()
   const { data: r } = useFetch(id ? `/production/${id}` : null, [id])
   useEffect(() => {
-    if (r) form.setFieldsValue({ docDate: todayIso(), outputs: r.outputs.map((o) => ({ id: o.id, unitCost: o.unitCost ?? undefined })) })
+    if (r) form.setFieldsValue({ docDate: todayIso(), outputs: r.outputs.map((o) => ({ id: o.id, unitCost: (r.costPending ? o.pendingUnitCost : o.unitCost) ?? undefined })) })
   }, [r, form])
   const values = Form.useWatch('outputs', form) || []
   const outputTotal = (r?.outputs || []).reduce((s, o, i) => s + Math.round(Number(o.quantity) * (Number(values[i]?.unitCost) || 0)), 0)
   const inputTotal = r ? Number(r.inputCost) + Number(r.supplyCost) + Number(r.sideCosts) : 0
   return (
-    <Modal open={!!id} title={r ? `قیمت تمام‌شده‌ی تولید ${r.number}` : 'قیمت تمام‌شده'} width={760} okText="ثبت قیمت‌ها" cancelText="انصراف" destroyOnClose maskClosable={false}
+    <Modal open={!!id} title={r ? `قیمت تمام‌شده‌ی تولید ${r.number}` : 'قیمت تمام‌شده'} width={760} destroyOnClose maskClosable={false}
       onCancel={() => onClose(false)}
-      onOk={async () => {
-        const v = await form.validateFields()
-        const done = await run(() => api.put(`/production/${id}/costs`, v))
-        if (done) onClose(true)
-      }}>
+      footer={<Space>
+        {r?.costPending && perm.admin && <>
+          <Button danger onClick={async () => { if (await run(() => api.post(`/production/${id}/costs/reject`), 'رد شد')) onClose(true) }}>رد پیشنهاد</Button>
+          <Button type="primary" onClick={async () => { if (await run(() => api.post(`/production/${id}/costs/approve`, { docDate: form.getFieldValue('docDate') }), 'تأیید و ثبت شد')) onClose(true) }}>تأیید قیمت‌ها</Button>
+        </>}
+        <Button onClick={() => onClose(false)}>انصراف</Button>
+        <Button type={r?.costPending && perm.admin ? 'default' : 'primary'} onClick={async () => {
+          const v = await form.validateFields()
+          if (await run(() => api.put(`/production/${id}/costs`, v), perm.admin ? 'ثبت شد' : null)) onClose(true)
+        }}>{perm.admin ? 'ثبت قیمت‌ها' : 'ثبت و ارسال برای تأیید'}</Button>
+      </Space>}>
       {r && (
         <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
           <div className="cards">
@@ -157,6 +164,8 @@ function CostForm({ id, onClose }) {
             <Stat label="جمع قیمت خروجی‌ها" value={outputTotal} />
             <Stat label="اختلاف" value={outputTotal - inputTotal} />
           </div>
+          {r.costPending && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`این قیمت‌ها را ${r.costProposedBy || 'حسابدار'} پیشنهاد داده و منتظر تأیید مدیرعامل یا سوپر ادمین است. تا تأیید، چیزی در حساب‌ها ثبت نمی‌شود.`} />}
+          {!perm.admin && !r.costPending && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="قیمتی که ثبت می‌کنید بعد از تأیید مدیرعامل یا سوپر ادمین در حساب‌ها می‌نشیند." />}
           <Form.Item name="docDate" label="تاریخ سند اصلاح" rules={[{ required: true, message: 'الزامی' }]}><JDate /></Form.Item>
           <Form.List name="outputs">
             {(fields) => fields.map(({ key, name }) => {
@@ -179,13 +188,20 @@ function CostForm({ id, onClose }) {
   )
 }
 
+/** Columns for the label printer's own software: one row per bag or carton group. */
+const LABEL_COLUMNS = [col('سریال تولید', 'refCode'), col('عطف تولید', 'prodRef'), col('کالا', 'productName'), col('نوع', 'productType'), col('وزن (کیلو)', 'quantity', 'qty'),
+  col('تعداد بسته', 'packs', 'int'), col('کیل', 'kil', 'qty'), col('شمارش', 'countValue', 'qty'), col('تاریخ تولید', 'docDate', 'date')]
+
 function RunDoc({ id, onClose }) {
   const { data: r } = useFetch(id ? `/production/${id}` : null, [id])
   const perm = usePerm()
   const finance = perm.finance
-  const kernel = useMemo(() => (r?.outputs || []).filter((o) => o.productType !== 'پوست' && o.productType !== 'ضایعات').reduce((s, o) => s + Number(o.quantity), 0), [r])
+  const kernel = useMemo(() => (r?.outputs || []).filter((o) => o.productType !== 'پوست' && o.productType !== 'خاک و ضایعات').reduce((s, o) => s + Number(o.quantity), 0), [r])
   return (
-    <Modal open={!!id} onCancel={onClose} width={960} footer={<Space className="no-print"><PrintButton /><Button onClick={onClose}>بستن</Button></Space>}>
+    <Modal open={!!id} onCancel={onClose} width={960} footer={<Space className="no-print">
+      {r && <Button icon={<FileExcelOutlined />} onClick={() => exportExcel(`لیبل ${r.number}`, LABEL_COLUMNS, r.outputs.map((o) => ({ ...o, docDate: r.docDate, prodRef: r.prodRef })))}>خروجی لیبل (اکسل)</Button>}
+      <PrintButton /><Button onClick={onClose}>بستن</Button>
+    </Space>}>
       {r && (
         <div className="print-area doc">
           <PrintHeader />
@@ -228,6 +244,38 @@ function RunDoc({ id, onClose }) {
   )
 }
 
+/** Q3: a mix is costed by hand too, with the same approval as production. */
+function Mixes() {
+  const perm = usePerm()
+  const run = useAction()
+  const { data, loading, reload } = useFetch('/stock/mixes')
+  const [editing, setEditing] = useState(null)
+  const status = (r) => (r.costPending ? <Tag color="orange">منتظر تأیید</Tag> : r.priceStatus === 'NONE' ? <Tag color="red">بدون قیمت</Tag> : <Tag color="green">قیمت دارد</Tag>)
+  const columns = [
+    { ...col('عطف میکس', 'refCode'), render: (v) => <span dir="ltr">{v}</span> }, col('تاریخ', 'docDate', 'date'), col('کالا', 'productName'), col('عطف‌های میکس‌شده', 'sourceRefs'),
+    col('وزن', 'netWeight', 'qty'), col('بهای بارهای میکس‌شده', 'inputValue', 'money'), col('قیمت تمام‌شده هر کیلو', 'unitCost', 'money'), col('قیمت پیشنهادی', 'pendingUnitCost', 'money'),
+    { title: 'وضعیت', key: 'st', noExport: true, render: (_, r) => status(r) },
+    { title: '', key: 'ops', noExport: true, render: (_, r) => (
+      <Space size={4}>
+        <Button size="small" onClick={() => setEditing(r)}>{r.priceStatus === 'NONE' && !r.costPending ? 'ثبت قیمت' : 'تغییر قیمت'}</Button>
+        {r.costPending && perm.admin && <>
+          <Button size="small" type="primary" onClick={async () => { if (await run(() => api.post(`/stock/mixes/${r.id}/cost/approve`, {}), 'تأیید شد')) reload() }}>تأیید</Button>
+          <Button size="small" danger onClick={async () => { if (await run(() => api.post(`/stock/mixes/${r.id}/cost/reject`), 'رد شد')) reload() }}>رد</Button>
+        </>}
+      </Space>
+    ) },
+  ]
+  return (
+    <>
+      <DataTable title="میکس‌ها" columns={columns} rows={data} loading={loading} onReload={reload} />
+      <FormModal open={!!editing} width={460} title={editing ? `قیمت تمام‌شده‌ی میکس ${editing.refCode}` : ''} initial={{ unitCost: editing?.pendingUnitCost ?? (editing?.priceStatus === 'NONE' ? undefined : editing?.unitCost), docDate: todayIso() }}
+        fields={[{ name: 'unitCost', label: 'قیمت تمام‌شده هر کیلو', type: 'money', required: true, help: perm.admin ? undefined : 'بعد از تأیید مدیرعامل یا سوپر ادمین ثبت می‌شود' }, { name: 'docDate', label: 'تاریخ سند', type: 'date', required: true }]}
+        onClose={(c) => { setEditing(null); if (c) reload() }}
+        onSubmit={(v) => api.put(`/stock/mixes/${editing.id}/cost`, v)} />
+    </>
+  )
+}
+
 export default function Production() {
   const perm = usePerm()
   const { data, loading, reload } = useFetch('/production')
@@ -246,19 +294,24 @@ export default function Production() {
     col('وزن ورودی', 'inputWeight', 'qty'),
     col('وزن خروجی', 'outputWeight', 'qty'),
     col('اختلاف', 'imbalance', 'qty'),
-    { title: 'وضعیت', dataIndex: 'status', noExport: true, render: (v, r) => (v !== 'COMPLETED' ? <Tag color="gold">در حال انجام</Tag> : perm.finance && r.costMissing ? <Tag color="red">بدون قیمت تمام‌شده</Tag> : <Tag color="green">تکمیل شده</Tag>) },
+    { title: 'وضعیت', dataIndex: 'status', noExport: true, render: (v, r) => (v !== 'COMPLETED' ? <Tag color="gold">در حال انجام</Tag>
+      : perm.finance && r.costPending ? <Tag color="orange">قیمت منتظر تأیید</Tag>
+      : perm.finance && r.costMissing ? <Tag color="red">بدون قیمت تمام‌شده</Tag> : <Tag color="green">تکمیل شده</Tag>) },
     { title: '', key: 'ops', noExport: true, render: (_, r) => (
       <Space size={4}>
         {r.status === 'IN_PROGRESS' && perm.stockWrite && <Button size="small" type="primary" onClick={() => setCompleting(r)}>تکمیل</Button>}
-        {r.status === 'COMPLETED' && perm.finance && <Button size="small" type={r.costMissing ? 'primary' : 'default'} onClick={() => setCostId(r.id)}>قیمت تمام‌شده</Button>}
+        {r.status === 'COMPLETED' && perm.finance && <Button size="small" type={r.costMissing || (r.costPending && perm.admin) ? 'primary' : 'default'} onClick={() => setCostId(r.id)}>{r.costPending && perm.admin ? 'بررسی و تأیید' : 'قیمت تمام‌شده'}</Button>}
         <Button size="small" icon={<EyeOutlined />} aria-label="مشاهده" onClick={() => setViewId(r.id)} />
       </Space>
     ) },
   ]
   return (
     <>
-      <DataTable title="تولید" columns={columns} rows={data} loading={loading} onReload={reload}
-        extra={perm.stockWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>نوبت تولید جدید</Button>} />
+      <Tabs destroyInactiveTabPane items={[
+        { key: 'runs', label: 'نوبت‌های تولید', children: <DataTable title="تولید" columns={columns} rows={data} loading={loading} onReload={reload}
+          extra={perm.stockWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>نوبت تولید جدید</Button>} /> },
+        ...(perm.finance ? [{ key: 'mixes', label: 'میکس‌ها', children: <Mixes /> }] : []),
+      ]} />
       <StartForm open={startOpen} onClose={(id) => { setStartOpen(false); if (id) reload() }} />
       <CompleteForm run={completing} onClose={(c) => { const id = completing?.id; setCompleting(null); if (c) { reload(); setViewId(id) } }} />
       <CostForm id={costId} onClose={(c) => { setCostId(null); if (c) reload() }} />

@@ -178,8 +178,58 @@ public class StockController {
         }
         db.update("lot", newLot, "gross_weight", total, "net_weight", total, "source_id", newLot);
         stock.move(date, warehouse, product, newLot, "MIX_IN", total, packs, "mix", newLot, null);
-        costing.recalcMix(newLot);
+        // The mix's cost is typed by hand later; until then the value of what went in sits on the variance account.
+        db.update("lot", newLot, "unit_cost", BigDecimal.ZERO, "price_status", "NONE");
+        costing.settleMix(newLot, date);
+        warnings.add("قیمت تمام‌شده‌ی میکس را حسابداری در صفحه‌ی تولید، بخش «میکس‌ها» وارد می‌کند");
         return Result.of(newLot, warnings);
+    }
+
+    @GetMapping("/stock/mixes")
+    @PreAuthorize(Access.FINANCE)
+    public List<Map<String, Object>> mixes() {
+        return db.list("""
+                SELECT l.id, l.ref_code, l.net_weight, l.packs, l.unit_cost, l.price_status, l.pending_unit_cost, l.cost_pending, l.cost_proposed_by, l.cost_approved_by,
+                       pr.name AS product_name, (SELECT min(m.doc_date) FROM stock_movement m WHERE m.lot_id = l.id) AS doc_date,
+                       (SELECT COALESCE(SUM(-m.quantity * s.unit_cost), 0) FROM stock_movement m JOIN lot s ON s.id = m.lot_id
+                        WHERE m.source_type = 'mix' AND m.source_id = l.id AND m.type = 'MIX_OUT') AS input_value,
+                       (SELECT string_agg(s.ref_code, '، ') FROM stock_movement m JOIN lot s ON s.id = m.lot_id
+                        WHERE m.source_type = 'mix' AND m.source_id = l.id AND m.type = 'MIX_OUT') AS source_refs
+                FROM lot l JOIN product pr ON pr.id = l.product_id WHERE l.source = 'MIX' ORDER BY l.id DESC""");
+    }
+
+    /** Same rule as production: a super admin's figure applies at once, an accountant's waits for approval. */
+    @PutMapping("/stock/mixes/{lotId}/cost")
+    @PreAuthorize(Access.FINANCE)
+    @Transactional
+    public Result mixCost(@PathVariable long lotId, @RequestBody Map<String, Object> in) {
+        BigDecimal cost = CostingService.cost(in.get("unitCost"));
+        if (!access.hasRole("SUPER_ADMIN")) {
+            costing.proposeMixCost(lotId, cost);
+            return Result.of(lotId, List.of("قیمت ثبت شد و منتظر تأیید مدیرعامل یا سوپر ادمین است"));
+        }
+        costing.applyMixCost(lotId, cost, docDate(in));
+        return Result.ok(lotId);
+    }
+
+    @PostMapping("/stock/mixes/{lotId}/cost/approve")
+    @PreAuthorize(Access.ADMIN)
+    @Transactional
+    public Result approveMixCost(@PathVariable long lotId, @RequestBody(required = false) Map<String, Object> in) {
+        costing.approveMix(lotId, docDate(in));
+        return Result.ok(lotId);
+    }
+
+    @PostMapping("/stock/mixes/{lotId}/cost/reject")
+    @PreAuthorize(Access.ADMIN)
+    @Transactional
+    public Result rejectMixCost(@PathVariable long lotId) {
+        costing.rejectMix(lotId);
+        return Result.ok(lotId);
+    }
+
+    private static LocalDate docDate(Map<String, Object> in) {
+        return in == null || in.get("docDate") == null || String.valueOf(in.get("docDate")).isBlank() ? LocalDate.now() : Vals.reqDate(in, "docDate");
     }
 
     /** Fixing a difference between the physical count and the system. Super admin only. */

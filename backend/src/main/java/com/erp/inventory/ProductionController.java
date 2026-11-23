@@ -123,8 +123,8 @@ public class ProductionController {
         if (suppliesWh == null) suppliesWh = Vals.lng(run.get("suppliesWarehouseId"));
         if (suppliesWh == null) suppliesWh = db.scalar(Long.class, "SELECT id FROM warehouse WHERE type = 'SUPPLIES' AND active ORDER BY id LIMIT 1");
 
-        // Cost prices are money, so only finance users may enter them; a keeper's run waits for the accountant.
-        boolean finance = !access.isKeeper();
+        // Typed costs apply at once only for a super admin; anyone else's run waits for the accountant and the CEO.
+        boolean finance = access.hasRole("SUPER_ADMIN");
         List<String> warnings = new ArrayList<>();
         BigDecimal outWeight = BigDecimal.ZERO, supplyCost = BigDecimal.ZERO;
         for (var o : outputs) {
@@ -145,7 +145,7 @@ public class ProductionController {
             Long supply = Vals.lng(o.get("packSupplyId"));
             db.insert("production_output", "run_id", id, "product_id", product, "lot_id", lot, "pack_category", category, "pack_supply_id", supply,
                     "quantity", qty, "packs", packs, "kil", o.get("kil"), "count_value", o.get("countValue"),
-                    "unit_cost", finance ? cost(o.get("unitCost")) : null);
+                    "unit_cost", finance ? CostingService.cost(o.get("unitCost")) : null);
             stock.move(date, run.get("outputWarehouseId"), product, lot, "PRODUCTION_IN", qty, packs, "production", id, "ورود تولید");
             if (supply != null && packs > 0) {
                 if (suppliesWh == null) throw ApiException.bad("انبار ملزومات تعریف نشده است");
@@ -172,40 +172,54 @@ public class ProductionController {
     }
 
     /** The accountant enters or changes the hand-set cost of each output; goods already sold take the difference to cost of goods sold. */
+    /**
+     * The cost of each output, typed by hand. A super admin's figures apply at once; an accountant's wait for a super admin
+     * (the CEO) to approve them. Goods already sold take the difference to cost of goods sold.
+     */
     @PutMapping("/{id}/costs")
     @PreAuthorize(Access.FINANCE)
     @Transactional
     public Result setCosts(@PathVariable long id, @RequestBody Map<String, Object> in) {
-        var run = db.byId("production_run", id);
-        if (!"COMPLETED".equals(run.get("status"))) throw ApiException.conflict("اول باید نوبت تولید تکمیل شود");
-        LocalDate date = in.get("docDate") == null ? LocalDate.now() : Vals.reqDate(in, "docDate");
+        db.byId("production_run", id);
+        Map<Long, BigDecimal> costs = new LinkedHashMap<>();
         for (var o : Vals.rows(in, "outputs")) {
             Long outputId = Vals.lng(o.get("id"));
             if (outputId == null) throw ApiException.bad("ردیف خروجی مشخص نیست");
-            int n = db.exec("UPDATE production_output SET unit_cost = :u WHERE id = :i AND run_id = :r", "u", cost(o.get("unitCost")), "i", outputId, "r", id);
-            if (n == 0) throw ApiException.bad("این خروجی مال این نوبت تولید نیست");
+            if (db.scalar(Long.class, "SELECT count(*) FROM production_output WHERE id = :i AND run_id = :r", "i", outputId, "r", id) == 0)
+                throw ApiException.bad("این خروجی مال این نوبت تولید نیست");
+            costs.put(outputId, CostingService.cost(o.get("unitCost")));
         }
-        boolean missing = costing.settleRun(id, date);
-        db.audit("UPDATE", "production_run", String.valueOf(id), Db.params("costs", in.get("outputs")));
-        // Mixes made from these outputs follow the new cost; then sold quantities settle against cost of goods sold.
-        for (var o : db.list("SELECT lot_id FROM production_output WHERE run_id = :r AND lot_id IS NOT NULL", "r", id))
-            costing.recalcDownstream(Vals.lng(o.get("lotId")), date);
-        stock.trueUpInventory(date, "production_cost", id);
+        if (!access.hasRole("SUPER_ADMIN")) {
+            costing.proposeRunCosts(id, costs);
+            return Result.of(id, get(id), List.of("قیمت‌ها ثبت شد و منتظر تأیید مدیرعامل یا سوپر ادمین است"));
+        }
+        boolean missing = costing.applyRunCosts(id, costs, docDate(in));
         return Result.of(id, get(id), missing ? List.of("هنوز قیمت تمام‌شده‌ی بعضی خروجی‌ها وارد نشده است") : List.of());
     }
 
-    /** Blank stays "not entered"; a number must not be negative. */
-    private static BigDecimal cost(Object v) {
-        if (v == null || String.valueOf(v).isBlank()) return null;
-        BigDecimal c = Vals.dec(v);
-        if (c.signum() < 0) throw ApiException.bad("قیمت تمام‌شده نمی‌تواند منفی باشد");
-        return c;
+    @PostMapping("/{id}/costs/approve")
+    @PreAuthorize(Access.ADMIN)
+    @Transactional
+    public Result approveCosts(@PathVariable long id, @RequestBody(required = false) Map<String, Object> in) {
+        boolean missing = costing.approveRun(id, docDate(in));
+        return Result.of(id, get(id), missing ? List.of("هنوز قیمت تمام‌شده‌ی بعضی خروجی‌ها وارد نشده است") : List.of());
     }
 
-    /** Panel examples: 100-60-A (60 cartons of grade 1), 100-2-L, unpacked 100-1LN, waste 100-0. */
+    @PostMapping("/{id}/costs/reject")
+    @PreAuthorize(Access.ADMIN)
+    @Transactional
+    public Result rejectCosts(@PathVariable long id) {
+        costing.rejectRun(id);
+        return Result.of(id, get(id), List.of());
+    }
+
+    private static LocalDate docDate(Map<String, Object> in) {
+        return in == null || in.get("docDate") == null || String.valueOf(in.get("docDate")).isBlank() ? LocalDate.now() : Vals.reqDate(in, "docDate");
+    }
+
+    /** Examples: 100-60-A (60 cartons of screen 1), 100-2-L, unpacked 100-1LN, soil and waste 100-1-Z (suffixes from Kian, Q8). */
     static String outputRef(String prodRef, int packs, String suffix, String category) {
-        String sfx = suffix == null ? "X" : suffix;
-        if ("DESTROY".equals(category) || "0".equals(sfx)) return prodRef + "-0";
+        String sfx = suffix == null || suffix.isBlank() ? "X" : suffix;
         if ("UNPACKED".equals(category)) return prodRef + "-1" + sfx + "N";
         return prodRef + "-" + packs + "-" + sfx;
     }

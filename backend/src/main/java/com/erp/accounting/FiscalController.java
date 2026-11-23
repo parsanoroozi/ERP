@@ -63,6 +63,10 @@ public class FiscalController {
         if (noCost > 0) out.add(noCost + " نوبت تولید قیمت تمام‌شده ندارد");
         long open = db.scalar(Long.class, "SELECT count(*) FROM production_run WHERE status = 'IN_PROGRESS' AND doc_date <= :e", "e", end);
         if (open > 0) out.add(open + " نوبت تولید هنوز تکمیل نشده است");
+        long mixes = db.scalar(Long.class, "SELECT count(*) FROM lot WHERE source = 'MIX' AND price_status = 'NONE'");
+        if (mixes > 0) out.add(mixes + " میکس قیمت تمام‌شده ندارد");
+        long pending = db.scalar(Long.class, "SELECT (SELECT count(*) FROM production_run WHERE cost_pending) + (SELECT count(*) FROM lot WHERE cost_pending)");
+        if (pending > 0) out.add(pending + " قیمت تمام‌شده منتظر تأیید است");
         long drafts = db.scalar(Long.class, "SELECT count(*) FROM payroll_run WHERE status = 'DRAFT'");
         if (drafts > 0) out.add(drafts + " لیست حقوق هنوز قطعی نشده است");
         return out;

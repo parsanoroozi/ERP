@@ -1,6 +1,7 @@
 package com.erp.inventory;
 
 import com.erp.accounting.Posting;
+import com.erp.common.ApiException;
 import com.erp.common.Db;
 import com.erp.common.Vals;
 import com.erp.core.Settings;
@@ -8,14 +9,15 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 
 /**
- * Production cost. The client has no formula: the accountant types the cost of each output by hand, at completion or later.
- * The inventory account moves by what came out minus what went in; the rest (supplies, side costs and any gap) is settled
- * against the supplies, overhead and production-variance accounts. A mix still takes the weighted average of its sources.
+ * Cost prices. The client has no formula: the cost of each production output and of each mix is typed by hand.
+ * A super admin's figure applies at once; an accountant's waits for a super admin (the CEO) to approve it.
+ * The inventory account moves by what came out minus what went in; the rest (supplies, side costs and any gap) is
+ * settled against the supplies, overhead and production-variance accounts.
  */
 @Service
 @RequiredArgsConstructor
@@ -23,9 +25,10 @@ public class CostingService {
     private final Db db;
     private final Settings settings;
     private final Posting posting;
+    private final StockService stock;
 
     /**
-     * Writes the hand-entered costs onto the output lots and brings the run's voucher to match, posting only the change.
+     * Writes the approved costs onto the output lots and brings the run's voucher to match, posting only the change.
      * Returns true when a cost-bearing output still has no cost.
      */
     public boolean settleRun(long runId, LocalDate date) {
@@ -61,45 +64,120 @@ public class CostingService {
         return missing;
     }
 
-    public void recalcMix(long mixLotId) {
-        var sources = db.list("""
-                SELECT -m.quantity AS quantity, l.unit_cost, l.price_status FROM stock_movement m JOIN lot l ON l.id = m.lot_id
-                WHERE m.source_type = 'mix' AND m.source_id = :id AND m.type = 'MIX_OUT'""", "id", mixLotId);
-        BigDecimal qty = BigDecimal.ZERO, value = BigDecimal.ZERO;
-        for (var s : sources) {
-            qty = qty.add(Vals.dec(s.get("quantity")));
-            value = value.add(Vals.dec(s.get("quantity")).multiply(Vals.dec(s.get("unitCost"))));
-        }
-        BigDecimal unit = qty.signum() == 0 ? BigDecimal.ZERO : value.divide(qty, 4, RoundingMode.HALF_UP);
-        db.exec("UPDATE lot SET unit_cost = :u, price_status = :s WHERE id = :l", "u", unit, "s",
-                worst(sources.stream().map(s -> String.valueOf(s.get("priceStatus"))).toList()), "l", mixLotId);
+    /** Same idea for a mix: what the mixed lots were worth goes out, the hand-entered value comes in, and the gap is variance. */
+    public void settleMix(long mixLotId, LocalDate date) {
+        var lot = db.byId("lot", mixLotId);
+        BigDecimal inputValue = Vals.rial(db.dec("""
+                SELECT COALESCE(SUM(-m.quantity * l.unit_cost), 0) FROM stock_movement m JOIN lot l ON l.id = m.lot_id
+                WHERE m.source_type = 'mix' AND m.source_id = :id AND m.type = 'MIX_OUT'""", "id", mixLotId));
+        BigDecimal outputValue = "NONE".equals(lot.get("priceStatus")) ? BigDecimal.ZERO
+                : Vals.rial(Vals.dec(lot.get("netWeight")).multiply(Vals.dec(lot.get("unitCost"))));
+        BigDecimal change = outputValue.subtract(inputValue);
+        Map<Long, BigDecimal> wanted = new LinkedHashMap<>();
+        wanted.put(settings.account("inventory"), change);
+        wanted.merge(settings.account("production_variance"), change.negate(), BigDecimal::add);
+        posting.settle(date, "mix", mixLotId, "میکس " + lot.get("refCode"), wanted);
     }
 
     /**
-     * A lot's cost changed. Mixes made from it follow it; production runs that consumed it keep their hand-entered output
-     * costs, and only their variance changes, posted on the given date.
+     * A lot's cost changed. Runs and mixes that consumed it keep their hand-entered costs; only their variance
+     * changes, posted on the given date.
      */
     public void recalcDownstream(long lotId, LocalDate date) {
-        Deque<Long> queue = new ArrayDeque<>(List.of(lotId));
-        Set<Long> seen = new HashSet<>();
-        while (!queue.isEmpty()) {
-            long current = queue.poll();
-            if (!seen.add(current)) continue;
-            for (var r : db.list("""
-                    SELECT DISTINCT r.id FROM production_input i JOIN production_run r ON r.id = i.run_id WHERE i.lot_id = :l AND r.status = 'COMPLETED'""", "l", current))
-                settleRun(Vals.lng(r.get("id")), date);
-            for (var m : db.list("SELECT DISTINCT source_id FROM stock_movement WHERE lot_id = :l AND type = 'MIX_OUT'", "l", current)) {
-                long mixLot = Vals.lng(m.get("sourceId"));
-                recalcMix(mixLot);
-                queue.add(mixLot);
-            }
-        }
+        for (var r : db.list("""
+                SELECT DISTINCT r.id FROM production_input i JOIN production_run r ON r.id = i.run_id WHERE i.lot_id = :l AND r.status = 'COMPLETED'""", "l", lotId))
+            settleRun(Vals.lng(r.get("id")), date);
+        for (var m : db.list("SELECT DISTINCT source_id FROM stock_movement WHERE lot_id = :l AND type = 'MIX_OUT'", "l", lotId))
+            settleMix(Vals.lng(m.get("sourceId")), date);
     }
 
-    /** NONE (no price yet) is worse than PROVISIONAL, which is worse than FINAL. */
-    private static String worst(List<String> statuses) {
-        if (statuses.contains("NONE")) return "NONE";
-        if (statuses.contains("PROVISIONAL")) return "PROVISIONAL";
-        return "FINAL";
+    // ===== Entering and approving =====
+
+    /** Applies costs at once (super admin, or approving an accountant's proposal). Goods already sold settle against cost of goods sold. */
+    public boolean applyRunCosts(long runId, Map<Long, BigDecimal> costs, LocalDate date) {
+        requireCompleted(runId);
+        for (var e : costs.entrySet())
+            db.exec("UPDATE production_output SET unit_cost = :u, pending_unit_cost = NULL WHERE id = :i AND run_id = :r", "u", e.getValue(), "i", e.getKey(), "r", runId);
+        db.exec("UPDATE production_output SET pending_unit_cost = NULL WHERE run_id = :r", "r", runId);
+        db.exec("""
+                UPDATE production_run SET cost_pending = FALSE, cost_approved_by = :u, cost_approved_at = :t WHERE id = :r""", "u", Db.currentUser(), "t", LocalDateTime.now(), "r", runId);
+        boolean missing = settleRun(runId, date);
+        for (var o : db.list("SELECT lot_id FROM production_output WHERE run_id = :r AND lot_id IS NOT NULL", "r", runId))
+            recalcDownstream(Vals.lng(o.get("lotId")), date);
+        stock.trueUpInventory(date, "production_cost", runId);
+        db.audit("UPDATE", "production_run", runId, Db.params("costs", costs, "approved", true));
+        return missing;
+    }
+
+    /** An accountant's figures wait for approval; nothing is posted and the lots keep their current cost. */
+    public void proposeRunCosts(long runId, Map<Long, BigDecimal> costs) {
+        requireCompleted(runId);
+        db.exec("UPDATE production_output SET pending_unit_cost = unit_cost WHERE run_id = :r", "r", runId);
+        for (var e : costs.entrySet())
+            db.exec("UPDATE production_output SET pending_unit_cost = :u WHERE id = :i AND run_id = :r", "u", e.getValue(), "i", e.getKey(), "r", runId);
+        db.exec("""
+                UPDATE production_run SET cost_pending = TRUE, cost_proposed_by = :u, cost_proposed_at = :t WHERE id = :r""", "u", Db.currentUser(), "t", LocalDateTime.now(), "r", runId);
+        db.audit("UPDATE", "production_run", runId, Db.params("proposedCosts", costs));
+    }
+
+    public boolean approveRun(long runId, LocalDate date) {
+        if (!Vals.bool(db.byId("production_run", runId).get("costPending"))) throw ApiException.conflict("قیمتی برای تأیید در این نوبت تولید نیست");
+        Map<Long, BigDecimal> costs = new LinkedHashMap<>();
+        for (var o : db.list("SELECT id, pending_unit_cost FROM production_output WHERE run_id = :r", "r", runId))
+            costs.put(Vals.lng(o.get("id")), o.get("pendingUnitCost") == null ? null : Vals.dec(o.get("pendingUnitCost")));
+        return applyRunCosts(runId, costs, date);
+    }
+
+    public void rejectRun(long runId) {
+        if (!Vals.bool(db.byId("production_run", runId).get("costPending"))) throw ApiException.conflict("قیمتی برای رد در این نوبت تولید نیست");
+        db.exec("UPDATE production_output SET pending_unit_cost = NULL WHERE run_id = :r", "r", runId);
+        db.exec("UPDATE production_run SET cost_pending = FALSE WHERE id = :r", "r", runId);
+        db.audit("UPDATE", "production_run", runId, Db.params("proposedCosts", "rejected"));
+    }
+
+    public void applyMixCost(long lotId, BigDecimal cost, LocalDate date) {
+        requireMix(lotId);
+        db.exec("""
+                UPDATE lot SET unit_cost = :u, price_status = :s, pending_unit_cost = NULL, cost_pending = FALSE, cost_approved_by = :by, cost_approved_at = :t WHERE id = :l""",
+                "u", cost == null ? BigDecimal.ZERO : cost, "s", cost == null ? "NONE" : "FINAL", "by", Db.currentUser(), "t", LocalDateTime.now(), "l", lotId);
+        settleMix(lotId, date);
+        recalcDownstream(lotId, date);
+        stock.trueUpInventory(date, "mix_cost", lotId);
+        db.audit("UPDATE", "lot", lotId, Db.params("unitCost", cost, "approved", true));
+    }
+
+    public void proposeMixCost(long lotId, BigDecimal cost) {
+        requireMix(lotId);
+        db.exec("UPDATE lot SET pending_unit_cost = :u, cost_pending = TRUE, cost_proposed_by = :by, cost_proposed_at = :t WHERE id = :l",
+                "u", cost, "by", Db.currentUser(), "t", LocalDateTime.now(), "l", lotId);
+        db.audit("UPDATE", "lot", lotId, Db.params("proposedUnitCost", cost));
+    }
+
+    public void approveMix(long lotId, LocalDate date) {
+        var lot = db.byId("lot", lotId);
+        if (!Vals.bool(lot.get("costPending"))) throw ApiException.conflict("قیمتی برای تأیید در این میکس نیست");
+        applyMixCost(lotId, lot.get("pendingUnitCost") == null ? null : Vals.dec(lot.get("pendingUnitCost")), date);
+    }
+
+    public void rejectMix(long lotId) {
+        if (!Vals.bool(db.byId("lot", lotId).get("costPending"))) throw ApiException.conflict("قیمتی برای رد در این میکس نیست");
+        db.exec("UPDATE lot SET pending_unit_cost = NULL, cost_pending = FALSE WHERE id = :l", "l", lotId);
+        db.audit("UPDATE", "lot", lotId, Db.params("proposedUnitCost", "rejected"));
+    }
+
+    private void requireCompleted(long runId) {
+        if (!"COMPLETED".equals(db.byId("production_run", runId).get("status"))) throw ApiException.conflict("اول باید نوبت تولید تکمیل شود");
+    }
+
+    private void requireMix(long lotId) {
+        if (!"MIX".equals(db.byId("lot", lotId).get("source"))) throw ApiException.bad("این عطف میکس نیست");
+    }
+
+    /** Blank stays "not entered"; a number must not be negative. */
+    public static BigDecimal cost(Object v) {
+        if (v == null || String.valueOf(v).isBlank()) return null;
+        BigDecimal c = Vals.dec(v);
+        if (c.signum() < 0) throw ApiException.bad("قیمت تمام‌شده نمی‌تواند منفی باشد");
+        return c;
     }
 }

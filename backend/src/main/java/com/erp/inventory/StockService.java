@@ -23,6 +23,7 @@ public class StockService {
 
     public void move(LocalDate date, Object warehouseId, Object productId, Object lotId, String type, BigDecimal qty, int packs,
                      String sourceType, Object sourceId, String note) {
+        posting.requireAfterStart(date);
         db.insert("stock_movement", "doc_date", date, "warehouse_id", warehouseId, "product_id", productId, "lot_id", lotId, "type", type,
                 "quantity", qty, "packs", packs, "source_type", sourceType, "source_id", sourceId, "note", note, "created_by", Db.currentUser());
     }
