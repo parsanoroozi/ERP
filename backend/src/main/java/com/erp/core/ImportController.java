@@ -2,7 +2,7 @@ package com.erp.core;
 
 import com.erp.accounting.Posting;
 import com.erp.common.*;
-import com.erp.hr.PersonnelController;
+import com.erp.hr.PersonnelService;
 import com.erp.inventory.StockController;
 import com.erp.sales.PartyProductController;
 import com.erp.security.Access;
@@ -32,7 +32,7 @@ public class ImportController {
     private final Posting posting;
     private final PartyProductController parties;
     private final StockController stock;
-    private final PersonnelController personnel;
+    private final PersonnelService personnel;
 
     @PostMapping("/{kind}")
     @Transactional

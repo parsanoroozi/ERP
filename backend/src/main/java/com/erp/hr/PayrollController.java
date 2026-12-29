@@ -28,14 +28,15 @@ import java.util.*;
 @PreAuthorize(Access.FINANCE)
 public class PayrollController {
     private static final Set<String> CONFIG_COLS = Set.of("monthly_hours", "overtime_factor", "holiday_factor", "housing_allowance", "food_allowance", "child_allowance",
-            "insurance_employee_rate", "insurance_employer_rate", "insurance_ceiling", "lunch_per_day", "tax_exempt_monthly", "tax_brackets");
+            "marriage_allowance", "seniority_allowance", "insurance_employee_rate", "insurance_employer_rate", "insurance_ceiling", "lunch_per_day", "tax_exempt_monthly", "tax_brackets");
 
     private final Db db;
     private final Settings settings;
     private final Posting posting;
-    private final PersonnelController personnel;
+    private final PersonnelService personnel;
     private final TreasuryController treasury;
     private final ObjectMapper json;
+    private final PayrollAdvances advances;
 
     @GetMapping("/config")
     public List<Map<String, Object>> configs() {
@@ -103,6 +104,7 @@ public class PayrollController {
     @PostMapping("/runs")
     @Transactional
     public Result calculate(@RequestBody Map<String, Object> in) {
+        advances.lock();
         int year = Vals.intv(in.get("year")), month = Vals.intv(in.get("month"));
         if (month < 1 || month > 12 || year < 1300) throw ApiException.bad("ماه و سال معتبر نیست");
         var config = db.find("SELECT * FROM payroll_config WHERE jalali_year = :y", "y", year)
@@ -148,15 +150,15 @@ public class PayrollController {
             expected += exp;
             var a = days.get(d);
             int dayLeave = leaveMinutes(empId, d, exp);
-            if (a != null) {
+            if (a != null && hasPunch(a)) {
                 int w = Vals.intv(a.get("workedMinutes"));
                 worked += w;
                 overtime += Math.max(0, w - exp);
                 shortage += Math.max(0, exp - w - dayLeave);
                 if (w > 0) present++;
             } else {
-                // No attendance row on a working day means absence, unless leave covers it.
-                shortage += Math.max(0, exp - dayLeave);
+                // Attendance is not connected yet: an unrecorded day is unknown, not an absence.
+                // Approved leave is still counted, but missing punches must not create deductions.
             }
             leave += dayLeave;
             if (!sickPaid) unpaidLeave += sickMinutes(empId, d, exp);
@@ -169,6 +171,8 @@ public class PayrollController {
         BigDecimal housing = rial(Vals.dec(cfg.get("housingAllowance")).multiply(fraction));
         BigDecimal food = rial(Vals.dec(cfg.get("foodAllowance")).multiply(fraction));
         BigDecimal child = rial(Vals.dec(cfg.get("childAllowance")).multiply(BigDecimal.valueOf(Vals.intv(e.get("children")))).multiply(fraction));
+        BigDecimal marriage = "MARRIED".equals(e.get("maritalStatus")) ? rial(Vals.dec(cfg.get("marriageAllowance")).multiply(fraction)) : BigDecimal.ZERO;
+        BigDecimal seniority = rial(Vals.dec(cfg.get("seniorityAllowance")).multiply(fraction));
         BigDecimal otAmount = rial(perMinutes(hourly, overtime).multiply(Vals.dec(cfg.get("overtimeFactor"))));
         BigDecimal shortAmount = rial(perMinutes(hourly, shortage));
 
@@ -177,7 +181,7 @@ public class PayrollController {
             int remaining = Vals.intv(personnel.leaveBalance(empId, new Jalali.YMD(year, month, monthDays)).get("remainingMinutes"));
             if (remaining > 0) payout = rial(perMinutes(hourly, remaining));
         }
-        BigDecimal gross = base.add(housing).add(food).add(child).add(otAmount).add(payout);
+        BigDecimal gross = base.add(housing).add(food).add(child).add(marriage).add(seniority).add(otAmount).add(payout);
 
         BigDecimal insEmp = BigDecimal.ZERO, insEr = BigDecimal.ZERO;
         if (Vals.bool(e.get("insured"))) {
@@ -189,9 +193,8 @@ public class PayrollController {
         BigDecimal taxable = gross.subtract(shortAmount).subtract(insEmp).subtract(Vals.dec(cfg.get("taxExemptMonthly"))).max(BigDecimal.ZERO);
         BigDecimal tax = rial(progressiveTax(taxable, (String) cfg.get("taxBrackets")));
         BigDecimal lunch = rial(Vals.dec(cfg.get("lunchPerDay")).multiply(BigDecimal.valueOf(present)));
-        BigDecimal advance = db.dec("""
-                SELECT COALESCE(SUM(approved_amount), 0) FROM advance_request
-                WHERE employee_id = :e AND status = 'APPROVED' AND request_date <= :last AND (payroll_item_id IS NULL)""", "e", empId, "last", last);
+        // Reserve only after the item exists; the unique advance key prevents cross-month duplication.
+        BigDecimal advance = BigDecimal.ZERO;
         BigDecimal net = gross.subtract(shortAmount).subtract(insEmp).subtract(tax).subtract(lunch).subtract(advance);
         if (net.signum() < 0) warnings.add("خالص پرداختی " + e.get("firstName") + " " + e.get("lastName") + " منفی شد؛ مساعده یا کسورات از حقوق بیشتر است");
 
@@ -210,6 +213,8 @@ public class PayrollController {
         v.put("housing", housing);
         v.put("food", food);
         v.put("child", child);
+        v.put("marriage_allowance", marriage);
+        v.put("seniority_allowance", seniority);
         v.put("overtime_amount", otAmount);
         v.put("leave_payout", payout);
         v.put("gross", gross);
@@ -220,20 +225,29 @@ public class PayrollController {
         v.put("lunch", lunch);
         v.put("advance", advance);
         v.put("net", net);
-        db.insert("payroll_item", v);
+        long itemId = db.insert("payroll_item", v);
+        advance = advances.allocate(itemId, empId, last);
+        net = net.subtract(advance);
+        db.update("payroll_item", itemId, "advance", advance, "net", net);
+        if (advance.signum() > 0 && net.signum() < 0) warnings.add("خالص پرداختی " + e.get("firstName") + " " + e.get("lastName") + " پس از کسر مساعده منفی شد");
     }
 
-    private static final List<String> ADDITIONS = List.of("base_salary", "housing", "food", "child", "overtime_amount", "leave_payout", "bonus", "severance", "other_addition");
+    private static final List<String> ADDITIONS = List.of("base_salary", "housing", "food", "child", "marriage_allowance", "seniority_allowance", "overtime_amount", "leave_payout", "bonus", "severance", "other_addition");
     private static final List<String> DEDUCTIONS = List.of("shortage_amount", "insurance_employee", "tax", "lunch", "other_deduction");
 
     /** Hand edit of one person's row in a draft. Totals are just the sum of what was typed; the advance stays tied to its requests. */
     @PutMapping("/items/{id}")
     @Transactional
     public Map<String, Object> editItem(@PathVariable long id, @RequestBody Map<String, Object> in) {
+        advances.lock();
         var item = db.byId("payroll_item", id);
-        if ("FINAL".equals(db.byId("payroll_run", item.get("runId")).get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
+        var run = db.byId("payroll_run", item.get("runId"));
+        if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
         Map<String, Object> v = new LinkedHashMap<>();
-        BigDecimal gross = BigDecimal.ZERO, deductions = Vals.dec(item.get("advance"));
+        // Explicit save refreshes only the system-owned advance, preserving every manual component.
+        BigDecimal advance = advances.allocate(id, Vals.lng(item.get("employeeId")), monthEnd(run));
+        v.put("advance", advance);
+        BigDecimal gross = BigDecimal.ZERO, deductions = advance;
         for (String c : ADDITIONS) gross = gross.add(amount(in, item, c, v));
         for (String c : DEDUCTIONS) deductions = deductions.add(amount(in, item, c, v));
         amount(in, item, "insurance_employer", v);
@@ -258,6 +272,7 @@ public class PayrollController {
     @PostMapping("/items/{id}/reset")
     @Transactional
     public Result resetItem(@PathVariable long id) {
+        advances.lock();
         var item = db.byId("payroll_item", id);
         var run = db.byId("payroll_run", item.get("runId"));
         if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
@@ -267,6 +282,10 @@ public class PayrollController {
         List<String> warnings = new ArrayList<>();
         calculateItem(Vals.lng(run.get("id")), db.byId("employee", item.get("employeeId")), year, month, config, warnings);
         return Result.of(run.get("id"), warnings);
+    }
+
+    private static boolean hasPunch(Map<String, Object> attendance) {
+        return attendance.get("in1") != null || attendance.get("out1") != null || attendance.get("in2") != null || attendance.get("out2") != null;
     }
 
     private int leaveMinutes(long empId, LocalDate day, int expected) {
@@ -313,11 +332,14 @@ public class PayrollController {
     @PostMapping("/runs/{id}/finalize")
     @Transactional
     public Result finalizeRun(@PathVariable long id) {
+        advances.lock();
         var run = db.byId("payroll_run", id);
         if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قبلاً قطعی شده است");
         var items = db.list("SELECT i.*, b.name AS branch_name FROM payroll_item i LEFT JOIN branch b ON b.id = i.branch_id WHERE i.run_id = :r", "r", id);
         if (items.isEmpty()) throw ApiException.bad("این حقوق هیچ ردیفی ندارد");
-        LocalDate last = Jalali.toGregorian(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth")), Jalali.monthLength(Vals.intv(run.get("jalaliYear")), Vals.intv(run.get("jalaliMonth"))));
+        LocalDate last = monthEnd(run);
+        // Fail before posting or changing any financial values, including manually edited rows.
+        for (var i : items) advances.validate(i, last);
         Map<Object, BigDecimal> byCenter = new LinkedHashMap<>();
         BigDecimal net = BigDecimal.ZERO, ins = BigDecimal.ZERO, tax = BigDecimal.ZERO, advance = BigDecimal.ZERO, lunch = BigDecimal.ZERO, other = BigDecimal.ZERO;
         for (var i : items) {
@@ -344,10 +366,13 @@ public class PayrollController {
         lines.add(Posting.Line.cr(settings.account("other_deductions"), other));
         Long voucher = posting.auto(last, "payroll", id, "حقوق " + run.get("jalaliMonth") + "/" + run.get("jalaliYear"), lines);
         db.update("payroll_run", id, "status", "FINAL", "voucher_id", voucher);
-        for (var i : items)
-            db.exec("UPDATE advance_request SET payroll_item_id = :p WHERE employee_id = :e AND status = 'APPROVED' AND request_date <= :last AND payroll_item_id IS NULL",
-                    "p", i.get("id"), "e", i.get("employeeId"), "last", last);
+        for (var i : items) advances.deduct(Vals.lng(i.get("id")));
         return Result.ok(id);
+    }
+
+    private static LocalDate monthEnd(Map<String, Object> run) {
+        int year = Vals.intv(run.get("jalaliYear")), month = Vals.intv(run.get("jalaliMonth"));
+        return Jalali.toGregorian(year, month, Jalali.monthLength(year, month));
     }
 
     /** Pays the month's net from a box or bank in one move. */

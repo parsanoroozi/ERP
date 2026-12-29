@@ -103,10 +103,23 @@ body { font-family: Vazirmatn, Tahoma, sans-serif; font-variant-numeric: tabular
 
 .provisional-note { font-size: 12.5px; }
 
+#document-print-root { display: none; }
+
+@page { size: A4; margin: 12mm; }
 @media print {
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; inset: 0; }
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body.printing-document { margin: 0 !important; padding: 0 !important; background: #fff; }
+  body.printing-document > *:not(#document-print-root) { display: none !important; }
+  body.printing-document > #document-print-root { display: block !important; color: #000; font-size: 13px; line-height: 1.5; }
+  #document-print-root .print-area { position: static; width: auto; height: auto; overflow: visible; padding: 0; }
+  #document-print-root .doc { overflow-wrap: anywhere; }
+  #document-print-root tr, #document-print-root .sign, #document-print-root .letterhead { break-inside: avoid; }
+  #document-print-root thead { display: table-header-group; }
+  #document-print-root .payslip { font-size: 12px; line-height: 1.5; }
+  #document-print-root .payslip .meta { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 12px; font-size: 12px; }
+  #document-print-root .payslip table { font-size: 12px; }
+  #document-print-root .payslip th, #document-print-root .payslip td { padding: 4px 6px; }
+  #document-print-root .payslip .sign { margin-top: 32px; padding-bottom: 12px; }
   .no-print { display: none !important; }
 }
 

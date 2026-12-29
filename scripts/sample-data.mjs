@@ -82,7 +82,7 @@ async function main() {
   const ALMOND = com('بادام'), PISTACHIO = com('پسته'), WALNUT = com('گردو')
   const variety = (c, name) => find(varieties, (v) => v.commodityId === c && v.name === name, 'variety ' + name).id
   const type = (name) => find(types, (t) => t.name === name, 'product type ' + name).id
-  const T = { withShell: type('با پوست'), kernel: type('مغز'), g1: type('مغز درجه 1'), g2: type('مغز درجه 2'), lepe: type('لپه'), eye: type('چشمی'), shell: type('پوست'), waste: type('ضایعات') }
+  const T = { withShell: type('با پوست'), kernel: type('مغز'), g1: type('سرند 1'), g2: type('سرند 2'), lepe: type('لپه'), eye: type('چشمی'), shell: type('پوست'), waste: type('خاک و ضایعات') }
   const acc = (code) => find(accounts, (a) => a.code === code, 'account ' + code).id
   const center = (name) => find(centers, (c) => c.name === name, 'cost center ' + name).id
   const branch = (name) => find(branches, (b) => b.name === name, 'branch ' + name).id
@@ -188,9 +188,9 @@ async function main() {
     const p = await produce(`${m.name} production`, { docDate: m.produce, outputWarehouseId: PROD, startTime: '08:00', operator: 'محمد فصیحی',
       inputs: [{ lotId: r.lots[0], warehouseId: RAW, quantity: net, bags: m.bags }] },
     { endTime: '16:00', sideCosts: m.sideCosts, outputs: split(net, m.grades) })
-    await transfer(`${m.name} transfer`, m.produce, [{ lotId: p.lot('مغز درجه 1'), quantity: m.toMolavi, bags: m.toMolavi / 10 }])
+    await transfer(`${m.name} transfer`, m.produce, [{ lotId: p.lot('سرند 1'), quantity: m.toMolavi, bags: m.toMolavi / 10 }])
     for (const s of m.sales) {
-      const fromMolavi = s.type === 'مغز درجه 1'
+      const fromMolavi = s.type === 'سرند 1'
       const sale = await sell(`${m.name} sale`, { docDate: s.date, warehouseId: fromMolavi ? MOLAVI : PROD, partyId: s.party, lines: [{ lotId: p.lot(s.type), quantity: s.qty, bags: Math.ceil(s.qty / 10) }] },
         { official: !!s.official, method: s.cash ? 'CASH' : 'MIXED', prices: [s.price] })
       await pay(sale.invoice, s.date, s.cash ? { cashBoxId: CASH } : { bankAccountId: MELLI })
@@ -202,27 +202,27 @@ async function main() {
   // Old-crop almonds and walnuts in early summer, pistachio in Tir, then the new almond harvest in Shahrivar.
   await month({ name: 'Khordad', commodity: ALMOND, variety: variety(ALMOND, 'مامایی'), supplier: S_RAEISI, receive: '2026-05-25', payPurchase: '2026-05-30', produce: '2026-05-27',
     gross: 1212, bags: 120, waste: 12, kil: 0.25, count: 94, price: 1700000, transport: 15000000, sideCosts: 24000000, grades: almondGrades, toMolavi: 400, sales: [
-      { date: '2026-06-03', party: C_HYPER, type: 'مغز درجه 1', qty: 250, price: 6000000, official: true },
+      { date: '2026-06-03', party: C_HYPER, type: 'سرند 1', qty: 250, price: 6000000, official: true },
       { date: '2026-06-10', party: C_FEED, type: 'پوست', qty: 550, price: 70000, cash: true },
-      { date: '2026-06-16', party: C_ISFAHAN, type: 'مغز درجه 1', qty: 120, price: 6100000, official: true },
-      { date: '2026-06-18', party: C_TAVAKOLI, type: 'مغز درجه 2', qty: 60, price: 3900000, cash: true }] })
+      { date: '2026-06-16', party: C_ISFAHAN, type: 'سرند 1', qty: 120, price: 6100000, official: true },
+      { date: '2026-06-18', party: C_TAVAKOLI, type: 'سرند 2', qty: 60, price: 3900000, cash: true }] })
   await month({ name: 'Tir', commodity: PISTACHIO, variety: variety(PISTACHIO, 'اکبری'), supplier: S_DAMGHAN, receive: '2026-06-24', payPurchase: '2026-07-01', produce: '2026-06-27',
     gross: 1212, bags: 120, waste: 12, kil: 0.3, count: 30, price: 4200000, transport: 20000000, sideCosts: 30000000, grades: pistachioGrades, toMolavi: 500, sales: [
-      { date: '2026-07-04', party: C_TAVAKOLI, type: 'مغز درجه 1', qty: 170, price: 11000000 },
+      { date: '2026-07-04', party: C_TAVAKOLI, type: 'سرند 1', qty: 170, price: 11000000 },
       { date: '2026-07-11', party: C_BOTH, type: 'چشمی', qty: 110, price: 6500000, cash: true },
-      { date: '2026-07-15', party: C_HYPER, type: 'مغز درجه 1', qty: 200, price: 11200000, official: true },
+      { date: '2026-07-15', party: C_HYPER, type: 'سرند 1', qty: 200, price: 11200000, official: true },
       { date: '2026-07-19', party: C_FEED, type: 'پوست', qty: 400, price: 55000, cash: true }] })
   await month({ name: 'Mordad', commodity: WALNUT, variety: variety(WALNUT, 'چینی'), supplier: S_TUYSERKAN, receive: '2026-07-26', payPurchase: '2026-08-02', produce: '2026-07-29',
     gross: 1010, bags: 100, waste: 10, kil: 0.46, count: null, price: 1250000, transport: 12000000, sideCosts: 15000000, grades: walnutGrades, toMolavi: 300, sales: [
-      { date: '2026-08-05', party: C_ISFAHAN, type: 'مغز درجه 1', qty: 200, price: 5200000, official: true },
+      { date: '2026-08-05', party: C_ISFAHAN, type: 'سرند 1', qty: 200, price: 5200000, official: true },
       { date: '2026-08-12', party: C_FEED, type: 'پوست', qty: 520, price: 40000, cash: true },
-      { date: '2026-08-17', party: C_HYPER, type: 'مغز درجه 1', qty: 90, price: 5300000, official: true }] })
+      { date: '2026-08-17', party: C_HYPER, type: 'سرند 1', qty: 90, price: 5300000, official: true }] })
   await month({ name: 'Shahrivar', commodity: ALMOND, variety: variety(ALMOND, 'شاهرودی'), supplier: S_RAEISI, receive: '2026-08-26', payPurchase: '2026-09-02', produce: '2026-08-30',
     gross: 2525, bags: 250, waste: 25, kil: 0.25, count: 90, price: 1750000, transport: 35000000, sideCosts: 50000000, grades: almondGrades, toMolavi: 900, sales: [
-      { date: '2026-09-03', party: C_HYPER, type: 'مغز درجه 1', qty: 450, price: 6400000, official: true },
-      { date: '2026-09-08', party: C_ISFAHAN, type: 'مغز درجه 1', qty: 300, price: 6350000, official: true },
+      { date: '2026-09-03', party: C_HYPER, type: 'سرند 1', qty: 450, price: 6400000, official: true },
+      { date: '2026-09-08', party: C_ISFAHAN, type: 'سرند 1', qty: 300, price: 6350000, official: true },
       { date: '2026-09-12', party: C_FEED, type: 'پوست', qty: 1200, price: 75000, cash: true },
-      { date: '2026-09-16', party: C_TAVAKOLI, type: 'مغز درجه 2', qty: 120, price: 4000000, cash: true },
+      { date: '2026-09-16', party: C_TAVAKOLI, type: 'سرند 2', qty: 120, price: 4000000, cash: true },
       { date: '2026-09-19', party: C_BOTH, type: 'لپه', qty: 70, price: 3000000, cash: true }] })
 
   const rAlmond = await receive('receipt almond', { docDate: '2026-09-27', warehouseId: RAW, partyId: S_RAEISI, transportCost: 30000000, driverName: 'اکبر رحیمی', vehiclePlate: '24ع356-ایران11',
@@ -310,14 +310,14 @@ async function main() {
     inputs: [{ lotId: rAlmond2.lots[0], warehouseId: RAW, quantity: 700, bags: 70 }] })
 
   step = 'output QC'
-  await post('/qc', { lotId: pAlmond.lot('مغز درجه 1'), warehouseId: PROD, docDate: '2026-10-01', stage: 'OUTPUT', decision: 'ACCEPTED', countValue: 90, kil: 0.25 })
-  await post('/qc', { lotId: pWalnut.lot('مغز درجه 2'), warehouseId: PROD, docDate: '2026-10-14', stage: 'OUTPUT', decision: 'ACCEPTED', gradeNote: 'رنگ مغز تیره؛ مناسب قنادی', note: 'فروش فقط به صنف قنادی' })
+  await post('/qc', { lotId: pAlmond.lot('سرند 1'), warehouseId: PROD, docDate: '2026-10-01', stage: 'OUTPUT', decision: 'ACCEPTED', countValue: 90, kil: 0.25 })
+  await post('/qc', { lotId: pWalnut.lot('سرند 2'), warehouseId: PROD, docDate: '2026-10-14', stage: 'OUTPUT', decision: 'ACCEPTED', gradeNote: 'رنگ مغز تیره؛ مناسب قنادی', note: 'فروش فقط به صنف قنادی' })
 
   // ---------- transfers to the Molavi shop ----------
   async function transfer(label, date, lines) { step = label; return idOf(note(await post('/waybills', { direction: 'TRANSFER', docDate: date, warehouseId: PROD, toWarehouseId: MOLAVI, transportCost: 0, driverName: 'وانت شرکت', lines }))) }
-  await transfer('transfer almond', '2026-10-02', [{ lotId: pAlmond.lot('مغز درجه 1'), quantity: 500, bags: 50 }, { lotId: pAlmond.lot('مغز درجه 2'), quantity: 60, bags: 3 }])
-  await transfer('transfer pistachio', '2026-10-08', [{ lotId: pPistachio.lot('مغز درجه 1'), quantity: 350, bags: 35 }])
-  await transfer('transfer walnut', '2026-10-15', [{ lotId: pWalnut.lot('مغز درجه 1'), quantity: 200, bags: 20 }])
+  await transfer('transfer almond', '2026-10-02', [{ lotId: pAlmond.lot('سرند 1'), quantity: 500, bags: 50 }, { lotId: pAlmond.lot('سرند 2'), quantity: 60, bags: 3 }])
+  await transfer('transfer pistachio', '2026-10-08', [{ lotId: pPistachio.lot('سرند 1'), quantity: 350, bags: 35 }])
+  await transfer('transfer walnut', '2026-10-15', [{ lotId: pWalnut.lot('سرند 1'), quantity: 200, bags: 20 }])
 
   // ---------- sales ----------
   async function sell(label, wb, inv) {
@@ -332,20 +332,20 @@ async function main() {
   const pistOpening = (await get(`/stock/lots?warehouseId=${MOLAVI}`)).find((l) => l.source === 'OPENING' && l.commodity === 'پسته').lotId
   const almOpening = (await get(`/stock/lots?warehouseId=${MOLAVI}`)).find((l) => l.source === 'OPENING' && l.commodity === 'بادام').lotId
 
-  const s1 = await sell('sale hyper', { docDate: '2026-10-05', warehouseId: MOLAVI, partyId: C_HYPER, driverName: 'پیک', lines: [{ lotId: pAlmond.lot('مغز درجه 1'), quantity: 200, bags: 20 }, { lotId: almOpening, quantity: 100, bags: 10 }] },
+  const s1 = await sell('sale hyper', { docDate: '2026-10-05', warehouseId: MOLAVI, partyId: C_HYPER, driverName: 'پیک', lines: [{ lotId: pAlmond.lot('سرند 1'), quantity: 200, bags: 20 }, { lotId: almOpening, quantity: 100, bags: 10 }] },
     { official: true, method: 'MIXED', prices: [6500000, 6300000] })
-  const s2 = await sell('sale tavakoli', { docDate: '2026-10-09', warehouseId: MOLAVI, partyId: C_TAVAKOLI, lines: [{ lotId: pPistachio.lot('مغز درجه 1'), quantity: 100, bags: 10 }] },
+  const s2 = await sell('sale tavakoli', { docDate: '2026-10-09', warehouseId: MOLAVI, partyId: C_TAVAKOLI, lines: [{ lotId: pPistachio.lot('سرند 1'), quantity: 100, bags: 10 }] },
     { method: 'CASH', prices: [12000000] })
   const s3 = await sell('sale shells', { docDate: '2026-10-12', warehouseId: PROD, partyId: C_FEED, lines: [{ lotId: pAlmond.lot('پوست'), quantity: 900, bags: 150 }, { lotId: pPistachio.lot('پوست'), quantity: 300, bags: 50 }] },
     { method: 'CASH', prices: [80000, 60000] })
-  const s4 = await sell('sale isfahan', { docDate: '2026-10-20', warehouseId: MOLAVI, partyId: C_ISFAHAN, transportCost: 15000000, lines: [{ lotId: pWalnut.lot('مغز درجه 1'), quantity: 120, bags: 12 }, { lotId: pistOpening, quantity: 80, bags: 8 }] },
+  const s4 = await sell('sale isfahan', { docDate: '2026-10-20', warehouseId: MOLAVI, partyId: C_ISFAHAN, transportCost: 15000000, lines: [{ lotId: pWalnut.lot('سرند 1'), quantity: 120, bags: 12 }, { lotId: pistOpening, quantity: 80, bags: 8 }] },
     { official: true, method: 'CHECK', prices: [5500000, 11500000] })
-  const s5 = await sell('sale over credit', { docDate: '2026-11-01', warehouseId: MOLAVI, partyId: C_TAVAKOLI, lines: [{ lotId: pPistachio.lot('مغز درجه 1'), quantity: 150, bags: 15 }, { lotId: pAlmond.lot('مغز درجه 2'), quantity: 40, bags: 2 }] },
+  const s5 = await sell('sale over credit', { docDate: '2026-11-01', warehouseId: MOLAVI, partyId: C_TAVAKOLI, lines: [{ lotId: pPistachio.lot('سرند 1'), quantity: 150, bags: 15 }, { lotId: pAlmond.lot('سرند 2'), quantity: 40, bags: 2 }] },
     { method: 'CHECK', prices: [12500000, 4200000] })
-  const s6 = await sell('sale amin', { docDate: '2026-11-03', warehouseId: PROD, partyId: C_BOTH, lines: [{ lotId: pPistachio.lot('چشمی'), quantity: 100, bags: 5 }, { lotId: pWalnut.lot('مغز درجه 2'), quantity: 30, bags: 2 }] },
+  const s6 = await sell('sale amin', { docDate: '2026-11-03', warehouseId: PROD, partyId: C_BOTH, lines: [{ lotId: pPistachio.lot('چشمی'), quantity: 100, bags: 5 }, { lotId: pWalnut.lot('سرند 2'), quantity: 30, bags: 2 }] },
     { method: 'CASH', prices: [7000000, 3500000] })
   // Goods left today; the invoice is not issued yet.
-  await sell('sale not invoiced', { docDate: '2026-11-07', warehouseId: MOLAVI, partyId: C_HYPER, lines: [{ lotId: pAlmond.lot('مغز درجه 1'), quantity: 100, bags: 10 }] })
+  await sell('sale not invoiced', { docDate: '2026-11-07', warehouseId: MOLAVI, partyId: C_HYPER, lines: [{ lotId: pAlmond.lot('سرند 1'), quantity: 100, bags: 10 }] })
 
   step = 'sale correction'
   const sWrong = await sell('sale to correct', { docDate: '2026-10-22', warehouseId: MOLAVI, partyId: C_TAVAKOLI, lines: [{ lotId: almOpening, quantity: 50, bags: 5 }] }, { method: 'CASH', prices: [5000000] })
@@ -425,7 +425,7 @@ async function main() {
   step = 'mix'
   await post('/stock/mix', { warehouseId: PROD, docDate: '2026-10-16', packs: 4, note: 'یکی کردن لپه برای فروش فله', sources: [{ lotId: pAlmond.lot('لپه'), quantity: 62 }] })
   step = 'adjust'
-  await post('/stock/adjust', { warehouseId: PROD, lotId: pAlmond.lot('مغز درجه 2'), quantity: -2, docDate: '2026-10-31', note: 'شمارش پایان ماه' })
+  await post('/stock/adjust', { warehouseId: PROD, lotId: pAlmond.lot('سرند 2'), quantity: -2, docDate: '2026-10-31', note: 'شمارش پایان ماه' })
   await post('/stock/adjust', { warehouseId: SUP, productId: CARTON, quantity: -5, docDate: '2026-10-31', note: 'کارتن پاره' })
   step = 'minimum stock'
   await put(`/products/${LABEL}`, { minStock: 3000 })

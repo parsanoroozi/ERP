@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Popover } from 'antd'
+import { Button, Input, Popover, Select } from 'antd'
 import { CalendarOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { jalaaliMonthLength, toGregorian, toJalaali } from 'jalaali-js'
 import { MONTHS, faDigits, fromJ, toJ, todayIso } from '../lib/format.js'
@@ -13,6 +13,13 @@ function Calendar({ value, onPick }) {
   const start = parts(value || todayIso())
   const [view, setView] = useState({ jy: start.jy, jm: start.jm })
   const today = todayIso()
+  const currentYear = parts(today).jy
+  const firstYear = Math.min(currentYear - 120, view.jy)
+  const lastYear = Math.max(currentYear + 20, view.jy)
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => {
+    const year = lastYear - i
+    return { value: year, label: faDigits(year) }
+  })
   const len = jalaaliMonthLength(view.jy, view.jm)
   const g = toGregorian(view.jy, view.jm, 1)
   const offset = (new Date(g.gy, g.gm - 1, g.gd).getDay() + 1) % 7
@@ -26,7 +33,11 @@ function Calendar({ value, onPick }) {
     <div className="j-cal">
       <div className="head">
         <Button size="small" type="text" icon={<RightOutlined />} aria-label="ماه قبل" onClick={() => shift(-1)} />
-        <span>{MONTHS[view.jm - 1]} {faDigits(view.jy)}</span>
+        <span>{MONTHS[view.jm - 1]}</span>
+        <Select size="small" aria-label="انتخاب سال" value={view.jy} options={years} showSearch
+          style={{ width: 90 }} popupMatchSelectWidth={110}
+          filterOption={(input, option) => String(option.value).includes(input) || option.label.includes(faDigits(input))}
+          onChange={(jy) => setView((previous) => ({ ...previous, jy }))} />
         <Button size="small" type="text" icon={<LeftOutlined />} aria-label="ماه بعد" onClick={() => shift(1)} />
       </div>
       <div className="grid">

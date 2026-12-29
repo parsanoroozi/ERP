@@ -61,7 +61,7 @@ ssh-keyscan -p 10129 185.142.158.98
 
 ### ۴. secretها در GitHub
 
-مخزن `parsanoroozi/ERP` → Settings → Secrets and variables → Actions → New repository secret
+مخزن `AradCloner/ERP` → Settings → Secrets and variables → Actions → New repository secret
 
 | نام | مقدار |
 |-----|-------|

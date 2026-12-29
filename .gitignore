@@ -8,4 +8,5 @@ uploads/
 .idea/
 .vscode/
 .claude/
+graphify-out/
 backend/src/main/resources/static/

@@ -6,6 +6,7 @@ import DataTable from './DataTable.jsx'
 import { api, openFile } from '../lib/api.js'
 import { useAction, useFetch } from '../lib/hooks.js'
 import { enDigits, faDigits, num } from '../lib/format.js'
+import { printDocument } from '../lib/print.js'
 
 const filterOption = (input, option) => String(option?.label ?? '').includes(input)
 
@@ -166,7 +167,7 @@ export function Stat({ label, value, unit = 'ریال', onClick, color, icon }) 
   )
 }
 
-export const PrintButton = () => <Button icon={<PrinterOutlined />} onClick={() => window.print()} className="no-print">چاپ</Button>
+export const PrintButton = ({ disabled = false }) => <Button disabled={disabled} icon={<PrinterOutlined />} onClick={(event) => printDocument(event.currentTarget)} className="no-print">چاپ</Button>
 
 export const StatusTag = ({ value, map, colors }) => <Tag color={colors?.[value]}>{map[value] ?? value}</Tag>
 
