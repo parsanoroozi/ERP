@@ -207,7 +207,7 @@ function AdvanceDecision({ advance, onClose }) {
         <Form.Item name="source" label="پرداخت از" rules={[{ required: true, message: 'الزامی' }]}><SelectBox options={sources} style={{ width: '100%' }} /></Form.Item>
         <Form.Item name="docDate" label="تاریخ پرداخت" rules={[{ required: true, message: 'الزامی' }]}><JDate /></Form.Item>
       </Form>
-      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>این مبلغ یکجا از حقوق همان ماه کم می‌شود.</p>
+      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>این مبلغ یک‌بار از اولین فیش قطعی‌نشده از ماه پرداخت به بعد کسر می‌شود.</p>
     </Modal>
   )
 }

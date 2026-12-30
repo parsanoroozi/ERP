@@ -191,7 +191,7 @@ function Runs() {
             <Button icon={<FileExcelOutlined />} onClick={exportBank}>فایل پرداخت گروهی بانک</Button>
             <Button icon={<FileExcelOutlined />} onClick={exportInsurance}>لیست بیمه</Button>
           </Space>
-          <DataTable title={`حقوق ${MONTHS[run.jalaliMonth - 1]} ${run.jalaliYear}`} columns={itemColumns} rows={items} loading={loading} onReload={reloadRun} />
+          <DataTable stickyScroll title={`حقوق ${MONTHS[run.jalaliMonth - 1]} ${run.jalaliYear}`} columns={itemColumns} rows={items} loading={loading} onReload={reloadRun} />
         </>
       )}
       <ItemEdit item={editing} onClose={(c) => { setEditing(null); if (c) { reload(); reloadRun() } }} />

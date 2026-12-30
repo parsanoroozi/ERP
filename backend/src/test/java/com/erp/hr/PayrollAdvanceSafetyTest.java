@@ -31,7 +31,7 @@ class PayrollAdvanceSafetyTest {
         var item = Map.<String, Object>of("id", 10L, "employeeId", 2L, "manual", true, "advance", 125);
         when(db.byId("payroll_run", 1L)).thenReturn(run);
         when(db.list(anyString(), eq("r"), eq(1L))).thenReturn(List.of(item));
-        doThrow(ApiException.conflict("stale")).when(advances).validate(eq(item), any(LocalDate.class));
+        doThrow(ApiException.conflict("stale")).when(advances).validate(item);
         assertThrows(ApiException.class, () -> payroll.finalizeRun(1));
         verifyNoInteractions(posting);
         verify(db, never()).update(anyString(), any(), any(Object[].class));
@@ -47,7 +47,7 @@ class PayrollAdvanceSafetyTest {
                 "otherDeduction", new BigDecimal("70"), "advance", new BigDecimal("125")));
         when(db.byId("payroll_item", 10L)).thenReturn(item);
         when(db.byId("payroll_run", 1L)).thenReturn(run);
-        when(advances.allocate(eq(10L), eq(2L), any(LocalDate.class))).thenReturn(new BigDecimal("200"));
+        when(advances.allocate(10L, 2L)).thenReturn(new BigDecimal("200"));
         when(db.one(anyString(), eq("id"), eq(10L))).thenReturn(item);
         payroll.editItem(10, Map.of("food", "50", "note", "reviewed"));
         @SuppressWarnings("unchecked") ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
@@ -60,15 +60,17 @@ class PayrollAdvanceSafetyTest {
         assertEquals(true, saved.getValue().get("manual"));
     }
 
-    @Test void recalculationRetainsManualRowsAndTheirReservations() {
+    @Test void recalculationRetainsManualRowsButRechecksAdvances() {
         when(db.find(contains("payroll_config"), eq("y"), eq(1404))).thenReturn(java.util.Optional.of(Map.of()));
         when(db.find(contains("payroll_run"), eq("y"), eq(1404), eq("m"), eq(12)))
                 .thenReturn(java.util.Optional.of(run));
         when(db.scalar(eq(Long.class), anyString(), eq("r"), eq(1L))).thenReturn(1L);
+        when(db.list(contains("SELECT employee_id FROM payroll_item"), eq("r"), eq(1L))).thenReturn(List.of(Map.of("employeeId", 2L)));
         payroll.calculate(Map.of("year", 1404, "month", 12));
         verify(db).exec("DELETE FROM payroll_item WHERE run_id = :r AND NOT manual", "r", 1L);
         verify(db, never()).update(anyString(), any(), anyMap());
-        verify(advances, never()).allocate(anyLong(), anyLong(), any());
+        verify(advances).rebalance(2L);
+        verify(advances, never()).allocate(anyLong(), anyLong());
         var order = inOrder(advances, db);
         order.verify(advances).lock();
         order.verify(db).find(contains("payroll_config"), eq("y"), eq(1404));
@@ -81,7 +83,7 @@ class PayrollAdvanceSafetyTest {
         payroll.finalizeRun(1);
         var order = inOrder(advances, posting, db);
         order.verify(advances).lock();
-        order.verify(advances).validate(eq(item), any(LocalDate.class));
+        order.verify(advances).validate(item);
         order.verify(posting).auto(any(LocalDate.class), eq("payroll"), eq(1L), anyString(), anyList());
         order.verify(db).update(eq("payroll_run"), eq(1L), eq("status"), eq("FINAL"), eq("voucher_id"), any());
         order.verify(advances).deduct(10L);

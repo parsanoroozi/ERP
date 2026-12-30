@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input, Table, Tag } from 'antd'
 import { FileExcelOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import { dateTime, enDigits, faDigits, jdate, minutesToHours, money, num, toJ } from '../lib/format.js'
@@ -57,7 +57,37 @@ export async function exportExcel(title, columns, rows) {
 }
 
 /** List with search over every column, Excel export and refresh. */
-export default function DataTable({ title, columns, rows, loading, onReload, extra, rowKey = 'id', onRow, pageSize = 50, summary, tagColors, rowClassName, expandable }) {
+// Native RTL scrollLeft is negative going left. A range stays visible even on overlay-scrollbar systems.
+function StickyScroll() {
+  const slider = useRef(null)
+  useLayoutEffect(() => {
+    const body = slider.current.closest('.panel').querySelector('.ant-table-content')
+    const bar = slider.current
+    if (!body) return
+    const sync = () => { bar.value = Math.abs(body.scrollLeft) }
+    const resize = () => {
+      const max = body.scrollWidth - body.clientWidth
+      bar.hidden = max <= 0
+      bar.max = max
+      sync()
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(body)
+    observer.observe(body.querySelector('table'))
+    body.addEventListener('scroll', sync)
+    resize()
+    return () => {
+      observer.disconnect()
+      body.removeEventListener('scroll', sync)
+    }
+  }, [])
+  return <input ref={slider} type="range" dir="rtl" min={0} defaultValue={0} aria-label="پیمایش افقی جدول حقوق"
+    className="table-scroll-control no-print" onInput={e => {
+      slider.current.closest('.panel').querySelector('.ant-table-content').scrollLeft = -e.currentTarget.valueAsNumber
+    }} />
+}
+
+export default function DataTable({ title, columns, rows, loading, onReload, extra, rowKey = 'id', onRow, pageSize = 50, summary, tagColors, rowClassName, expandable, stickyScroll = false }) {
   const [q, setQ] = useState('')
   const list = rows || []
   const shown = useMemo(() => {
@@ -82,6 +112,7 @@ export default function DataTable({ title, columns, rows, loading, onReload, ext
       </div>
       <Table size="small" rowKey={rowKey} childrenColumnName="__treeChildren" columns={antColumns} dataSource={shown} loading={loading} onRow={onRow} summary={summary} rowClassName={rowClassName}
         expandable={expandable} scroll={{ x: 'max-content' }} pagination={{ pageSize, showSizeChanger: true, hideOnSinglePage: true, showTotal: (t) => `${faDigits(t)} ردیف` }} />
+      {stickyScroll && <StickyScroll />}
     </div>
   )
 }

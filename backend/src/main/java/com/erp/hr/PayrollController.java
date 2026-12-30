@@ -111,9 +111,11 @@ public class PayrollController {
                 .orElseThrow(() -> ApiException.bad("تنظیمات حقوق سال " + year + " ثبت نشده است"));
         var existing = db.find("SELECT * FROM payroll_run WHERE jalali_year = :y AND jalali_month = :m", "y", year, "m", month);
         long runId;
+        List<Map<String,Object>> previous = List.of();
         if (existing.isPresent()) {
             if ("FINAL".equals(existing.get().get("status"))) throw ApiException.conflict("حقوق این ماه قطعی شده و قابل محاسبه‌ی دوباره نیست");
             runId = Vals.lng(existing.get().get("id"));
+            previous = db.list("SELECT employee_id FROM payroll_item WHERE run_id = :r", "r", runId);
             db.exec("DELETE FROM payroll_item WHERE run_id = :r AND NOT manual", "r", runId);
         } else {
             runId = db.insert("payroll_run", "jalali_year", year, "jalali_month", month, "created_by", Db.currentUser());
@@ -121,23 +123,29 @@ public class PayrollController {
         List<String> warnings = new ArrayList<>();
         if (Vals.bool(config.get("provisional"))) warnings.add("اعداد قانونی این سال هنوز پیش‌فرض است؛ آن‌ها را در «تنظیمات حقوق سال» وارد کنید");
         long kept = db.scalar(Long.class, "SELECT count(*) FROM payroll_item WHERE run_id = :r", "r", runId);
-        if (kept > 0) warnings.add(kept + " ردیف دستی دست‌نخورده ماند");
+        if (kept > 0) warnings.add(kept + " ردیف دستی حفظ شد؛ مساعده و خالص پرداختی ممکن است تغییر کنند");
+        Set<Long> rebuilt = new HashSet<>();
         for (var e : db.list("""
                 SELECT * FROM employee e WHERE (e.active OR e.left_date >= :f)
                 AND NOT EXISTS (SELECT 1 FROM payroll_item i WHERE i.run_id = :r AND i.employee_id = e.id)""", "f", Jalali.toGregorian(year, month, 1), "r", runId)) {
-            calculateItem(runId, e, year, month, config, warnings);
+            if (calculateItem(runId, e, year, month, config, warnings)) rebuilt.add(Vals.lng(e.get("id")));
+        }
+        // Manual rows and employees removed from this run can also change the earliest period.
+        for (var row : previous) {
+            long employee = Vals.lng(row.get("employeeId"));
+            if (!rebuilt.contains(employee)) advances.rebalance(employee);
         }
         return Result.of(runId, warnings);
     }
 
-    private void calculateItem(long runId, Map<String, Object> e, int year, int month, Map<String, Object> cfg, List<String> warnings) {
+    private boolean calculateItem(long runId, Map<String, Object> e, int year, int month, Map<String, Object> cfg, List<String> warnings) {
         long empId = Vals.lng(e.get("id"));
         int monthDays = Jalali.monthLength(year, month);
         LocalDate first = Jalali.toGregorian(year, month, 1), last = first.plusDays(monthDays - 1);
         LocalDate hire = Vals.date(e.get("hireDate")), left = Vals.date(e.get("leftDate"));
         LocalDate start = hire != null && hire.isAfter(first) ? hire : first;
         LocalDate end = left != null && left.isBefore(last) ? left : last;
-        if (start.isAfter(end)) return;
+        if (start.isAfter(end)) return false;
         int employedDays = (int) (end.toEpochDay() - start.toEpochDay()) + 1;
         BigDecimal fraction = BigDecimal.valueOf(employedDays).divide(BigDecimal.valueOf(monthDays), 8, RoundingMode.HALF_UP);
 
@@ -226,10 +234,11 @@ public class PayrollController {
         v.put("advance", advance);
         v.put("net", net);
         long itemId = db.insert("payroll_item", v);
-        advance = advances.allocate(itemId, empId, last);
+        advance = advances.allocate(itemId, empId);
         net = net.subtract(advance);
-        db.update("payroll_item", itemId, "advance", advance, "net", net);
+        // allocate has already updated this row and any other affected drafts.
         if (advance.signum() > 0 && net.signum() < 0) warnings.add("خالص پرداختی " + e.get("firstName") + " " + e.get("lastName") + " پس از کسر مساعده منفی شد");
+        return true;
     }
 
     private static final List<String> ADDITIONS = List.of("base_salary", "housing", "food", "child", "marriage_allowance", "seniority_allowance", "overtime_amount", "leave_payout", "bonus", "severance", "other_addition");
@@ -245,7 +254,7 @@ public class PayrollController {
         if ("FINAL".equals(run.get("status"))) throw ApiException.conflict("این حقوق قطعی شده و قابل ویرایش نیست");
         Map<String, Object> v = new LinkedHashMap<>();
         // Explicit save refreshes only the system-owned advance, preserving every manual component.
-        BigDecimal advance = advances.allocate(id, Vals.lng(item.get("employeeId")), monthEnd(run));
+        BigDecimal advance = advances.allocate(id, Vals.lng(item.get("employeeId")));
         v.put("advance", advance);
         BigDecimal gross = BigDecimal.ZERO, deductions = advance;
         for (String c : ADDITIONS) gross = gross.add(amount(in, item, c, v));
@@ -280,7 +289,8 @@ public class PayrollController {
         var config = db.one("SELECT * FROM payroll_config WHERE jalali_year = :y", "y", year);
         db.exec("DELETE FROM payroll_item WHERE id = :i", "i", id);
         List<String> warnings = new ArrayList<>();
-        calculateItem(Vals.lng(run.get("id")), db.byId("employee", item.get("employeeId")), year, month, config, warnings);
+        if (!calculateItem(Vals.lng(run.get("id")), db.byId("employee", item.get("employeeId")), year, month, config, warnings))
+            advances.rebalance(Vals.lng(item.get("employeeId")));
         return Result.of(run.get("id"), warnings);
     }
 
@@ -339,7 +349,7 @@ public class PayrollController {
         if (items.isEmpty()) throw ApiException.bad("این حقوق هیچ ردیفی ندارد");
         LocalDate last = monthEnd(run);
         // Fail before posting or changing any financial values, including manually edited rows.
-        for (var i : items) advances.validate(i, last);
+        for (var i : items) advances.validate(i);
         Map<Object, BigDecimal> byCenter = new LinkedHashMap<>();
         BigDecimal net = BigDecimal.ZERO, ins = BigDecimal.ZERO, tax = BigDecimal.ZERO, advance = BigDecimal.ZERO, lunch = BigDecimal.ZERO, other = BigDecimal.ZERO;
         for (var i : items) {

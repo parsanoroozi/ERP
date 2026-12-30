@@ -274,6 +274,7 @@ public class PersonnelService {
         var r = treasury.record(date, "OUT", box, bank, approved, "ADVANCE", null, null, null, null, null, "مساعده " + emp.get("firstName") + " " + emp.get("lastName"),
                 Posting.Line.dr(settings.account("employee_advance"), approved));
         repository.approveAdvance(id, approved, box, bank, r.get("id"));
+        advances.rebalance(Vals.lng(a.get("employeeId")));
         @SuppressWarnings("unchecked") List<String> w = (List<String>) r.get("warnings");
         return Result.of(id, w);
     }
