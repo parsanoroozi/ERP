@@ -1,5 +1,6 @@
-/** True when the app is built or served with `--mode hr`: only the personnel and payroll section is reachable. */
+export const SITE = import.meta.env.MODE === 'site'
 export const HR_ONLY = import.meta.env.VITE_HR_ONLY === 'true'
 
-/** Settings tabs the personnel section depends on. */
+export const LIMITED = HR_ONLY || SITE
 export const HR_SETTINGS_TABS = ['shifts', 'holidays', 'branches', 'company', 'import']
+export const SITE_SETTINGS_TABS = [...HR_SETTINGS_TABS, 'commodities', 'types', 'varieties']

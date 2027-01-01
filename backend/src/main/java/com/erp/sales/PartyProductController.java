@@ -17,8 +17,7 @@ import java.util.*;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 public class PartyProductController {
-    private static final Set<String> PARTY_COLS = Set.of("is_customer", "is_supplier", "person_type", "economic_code", "full_name", "national_code", "phone", "account_number",
-            "province", "city", "owner_user_id", "commodity_id", "product_type_id", "variety_id", "credit_limit", "notes", "active");
+    private final PartyService partyService;
     private static final Set<String> PRODUCT_COLS = Set.of("name", "unit", "pack_weight", "min_stock", "color", "size_label", "active");
 
     private final Db db;
@@ -55,21 +54,14 @@ public class PartyProductController {
 
     @PostMapping("/parties")
     @PreAuthorize(Access.FINANCE)
-    @Transactional
     public Map<String, Object> createParty(@RequestBody Map<String, Object> in) {
-        if (in.get("fullName") == null || String.valueOf(in.get("fullName")).isBlank()) throw ApiException.bad("نام الزامی است");
-        Map<String, Object> v = pick(in, PARTY_COLS);
-        v.put("serial", String.valueOf(1000 + db.next("party")));
-        return Map.of("id", db.insert("party", v), "serial", v.get("serial"));
+        return partyService.create(in);
     }
 
     @PutMapping("/parties/{id}")
     @PreAuthorize(Access.FINANCE)
-    @Transactional
     public void updateParty(@PathVariable long id, @RequestBody Map<String, Object> in) {
-        Map<String, Object> v = pick(in, PARTY_COLS);
-        if (in.get("version") != null) v.put("version", in.get("version"));
-        db.update("party", id, v);
+        partyService.update(id, in);
     }
 
     /** Every voucher line on the person's account with a running balance: the history of dealings. */

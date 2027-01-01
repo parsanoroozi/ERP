@@ -1,6 +1,6 @@
 # راهنمای CI/CD
 
-شاخه‌ی `deploy` تنها شاخه‌ای است که روی سرور می‌رود. با هر `push` به `deploy`، GitHub Actions پروژه را با حالت `hr` (فقط بخش پرسنلی) می‌سازد، jar را به سرور می‌فرستد و سرویس `erp` را ری‌استارت می‌کند. اگر برنامه بالا نیامد، jar قبلی خودکار برمی‌گردد. شاخه‌های `master` و `Dev` هیچ‌وقت روی سرور نمی‌روند.
+شاخه‌ی `deploy` تنها شاخه‌ای است که روی سرور می‌رود. با هر `push` به `deploy`، GitHub Actions پروژه را با حالت `site` (پرسنل و حقوق، مدیریت تأمین و مشتری) می‌سازد، jar را به سرور می‌فرستد و سرویس `erp` را ری‌استارت می‌کند. اگر برنامه بالا نیامد، jar قبلی خودکار برمی‌گردد. شاخه‌های `master` و `Dev` هیچ‌وقت روی سرور نمی‌روند.
 
 ## راه‌اندازی (یک بار)
 
@@ -79,10 +79,10 @@ rm ~/deploy_key ~/deploy_key.pub
 
 ### ۵. ساخت شاخه‌ی deploy
 
-نکته: شاخه‌ی اصلی این پروژه `master` است و `main` لازم نیست. فقط `deploy` را بسازید. اول فایل‌های لازم را روی `Dev` commit کنید (build حالت `hr` به آن‌ها نیاز دارد):
+نکته: شاخه‌ی اصلی این پروژه `master` است و `main` لازم نیست. فقط `deploy` را بسازید. اول فایل‌های لازم را روی `Dev` commit کنید (build حالت `site` به آن‌ها نیاز دارد):
 
 ```bash
-git add .github/workflows/deploy.yml scripts/deploy.sh scripts/build.sh DEPLOY.md frontend/.env.hr frontend/src/lib/demo.js frontend/package.json frontend/src/App.jsx frontend/src/pages/Settings.jsx frontend/src/pages/SettingsExtra.jsx
+git add .github/workflows/deploy.yml scripts/deploy.sh scripts/build.sh DEPLOY.md frontend/.env.hr frontend/src/lib/demo.js frontend/package.json frontend/src/App.jsx frontend/src/pages/Settings.jsx frontend/src/pages/SettingsExtra.jsx frontend/src/pages/Parties.jsx frontend/src/components/Fields.jsx
 git commit -m "Add CI/CD for deploy branch and HR-only build"
 git checkout -b deploy
 git push -u origin deploy
@@ -102,7 +102,7 @@ git merge Dev        # یا cherry-pick فقط commitهای لازم
 git push
 ```
 
-اگر بخش‌های دیگری هم باید برود، در `.github/workflows/deploy.yml` کلمه‌ی `hr` را در مرحله‌ی Build عوض کنید.
+برای پیش‌نمایش سایت از `npm run dev -- --mode site` در پوشهٔ frontend استفاده کنید. حالت `hr` همچنان فقط پرسنلی است. اجرای build بدون حالت، نسخهٔ کامل را می‌سازد.
 
 اجرای دستی: GitHub → Actions → Deploy to Server → Run workflow → شاخه‌ی `deploy`.
 

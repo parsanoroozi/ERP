@@ -22,17 +22,31 @@ function Statement({ id, onClose }) {
   )
 }
 
+function toForm(row) {
+  const role = row.isCustomer ? (row.isSupplier ? 'both' : 'customer') : row.isSupplier ? 'supplier' : undefined
+  return { ...row, role }
+}
+
+function toPayload({ role, commodityId, varietyId, ...values }) {
+  return {
+    ...values, isCustomer: role !== 'supplier', isSupplier: role !== 'customer',
+    commodityId: commodityId ?? null, varietyId: commodityId ? varietyId ?? null : null,
+  }
+}
+
 export default function Parties() {
   const perm = usePerm()
   const [statementId, setStatementId] = useState(null)
   const users = useOptions('/users/names', 'fullName')
   const commodities = useOptions('/master/commodities')
-  const types = useOptions('/master/product-types')
-  const varieties = useOptions('/master/varieties', (r) => `${r.commodityName} - ${r.name}`)
+  const types = useOptions('/master/product-types', 'name', r => r.active !== false && r.stage !== 'OUTPUT')
+  const varieties = useOptions('/master/varieties')
   const fields = [
     { name: 'fullName', label: 'نام و نام خانوادگی', required: true },
-    { name: 'isCustomer', label: 'مشتری', type: 'switch' },
-    { name: 'isSupplier', label: 'تأمین‌کننده', type: 'switch' },
+    { name: 'role', label: 'نوع طرف حساب', type: 'select', required: true, options: [
+      { value: 'customer', label: 'مشتری' }, { value: 'supplier', label: 'تأمین‌کننده' },
+      { value: 'both', label: 'مشتری و تأمین‌کننده' },
+    ] },
     { name: 'personType', label: 'نوع شخص', type: 'select', options: [{ value: 'REAL', label: 'حقیقی' }, { value: 'LEGAL', label: 'حقوقی' }] },
     { name: 'nationalCode', label: 'کد ملی', ltr: true },
     { name: 'economicCode', label: 'کد اقتصادی (حقوقی)', ltr: true },
@@ -43,7 +57,7 @@ export default function Parties() {
     { name: 'ownerUserId', label: 'مسئول', type: 'select', options: users },
     { name: 'commodityId', label: 'کالا', type: 'select', options: commodities },
     { name: 'productTypeId', label: 'نوع کالا', type: 'select', options: types },
-    { name: 'varietyId', label: 'نژاد کالا', type: 'select', options: varieties },
+    { name: 'varietyId', label: 'نژاد کالا', type: 'select', dependsOn: 'commodityId', options: varieties },
     { name: 'creditLimit', label: 'سقف اعتبار', type: 'money', help: 'اگر بدهی از این مبلغ بگذرد هشدار داده می‌شود' },
     { name: 'active', label: 'فعال', type: 'switch' },
     { name: 'notes', label: 'توضیحات', type: 'textarea', wide: true },
@@ -55,6 +69,7 @@ export default function Parties() {
     col('کد ملی', 'nationalCode'),
     col('شماره تماس', 'phone'),
     col('شماره حساب', 'accountNumber'),
+    col('استان', 'province'),
     col('شهر', 'city'),
     col('مسئول', 'ownerName'),
     col('کالا', 'commodityName'),
@@ -67,7 +82,7 @@ export default function Parties() {
   ]
   return (
     <>
-      <CrudSection title="طرف حساب" url="/parties" columns={columns} fields={fields} canEdit={perm.finance} initial={{ personType: 'REAL', active: true, isSupplier: true }} />
+      <CrudSection title="طرف حساب" url="/parties" columns={columns} fields={fields} canEdit={perm.finance} toForm={toForm} toPayload={toPayload} initial={{ personType: 'REAL', active: true, role: 'supplier' }} />
       <Statement id={statementId} onClose={() => setStatementId(null)} />
     </>
   )
