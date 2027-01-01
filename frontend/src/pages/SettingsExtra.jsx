@@ -306,8 +306,8 @@ async function readSheet(file, kind) {
   return { rows: rows.map((r) => r || {}), problems }
 }
 
-export function ExcelImport() {
-  const [kind, setKind] = useState('parties')
+export function ExcelImport({ kinds = Object.keys(IMPORTS) }) {
+  const [kind, setKind] = useState(kinds[0])
   const [sheet, setSheet] = useState(null)
   const [docDate, setDocDate] = useState(todayIso())
   const { data: settings } = useFetch('/settings')
@@ -328,7 +328,7 @@ export function ExcelImport() {
     <div className="panel">
       <p style={{ color: '#4a4a4a', fontSize: 13 }}>برای روز اول کار با سامانه: فایل نمونه را دانلود و پر کنید، بعد همان را بارگذاری کنید. اگر حتی یک ردیف ایراد داشته باشد هیچ ردیفی ثبت نمی‌شود و ایرادها با شماره‌ی ردیف نشان داده می‌شوند.</p>
       <Space wrap align="start" style={{ marginBottom: 12 }}>
-        <Select value={kind} onChange={reset} style={{ width: 320 }} options={Object.entries(IMPORTS).map(([value, s]) => ({ value, label: s.label }))} aria-label="نوع اطلاعات" />
+        <Select value={kind} onChange={reset} style={{ width: 320 }} options={kinds.map((value) => ({ value, label: IMPORTS[value].label }))} aria-label="نوع اطلاعات" />
         <Button icon={<DownloadOutlined />} onClick={() => downloadTemplate(kind)}>دانلود فایل نمونه</Button>
         <Upload showUploadList={false} accept=".xlsx" beforeUpload={async (file) => {
           setErrors([])

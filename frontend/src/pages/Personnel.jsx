@@ -20,6 +20,7 @@ export function employeeFields(branches, shifts) {
     { name: 'maritalStatus', label: 'وضعیت تأهل', type: 'select', options: [{ value: 'SINGLE', label: 'مجرد' }, { value: 'MARRIED', label: 'متأهل' }] },
     { name: 'children', label: 'تعداد فرزند', type: 'number', min: 0 },
     { name: 'phone', label: 'شماره تماس', ltr: true },
+    { name: 'phone2', label: 'شماره تماس دوم', ltr: true },
     { name: 'position', label: 'سمت' },
     { name: 'branchId', label: 'نام شعبه', type: 'select', options: branches },
     { name: 'shiftId', label: 'شیفت', type: 'select', options: shifts },
@@ -31,6 +32,7 @@ export function employeeFields(branches, shifts) {
     { name: 'bankName', label: 'نام بانک' },
     { name: 'insuranceNumber', label: 'شماره بیمه', ltr: true },
     { name: 'insured', label: 'بیمه دارد', type: 'switch' },
+    { name: 'foreigner', label: 'اتباع', type: 'switch' },
     { name: 'education', label: 'مدرک تحصیلی' },
     { name: 'postalCode', label: 'کد پستی', ltr: true },
     { name: 'baseSalary', label: 'حقوق', type: 'money' },
@@ -205,7 +207,7 @@ function AdvanceDecision({ advance, onClose }) {
         <Form.Item name="source" label="پرداخت از" rules={[{ required: true, message: 'الزامی' }]}><SelectBox options={sources} style={{ width: '100%' }} /></Form.Item>
         <Form.Item name="docDate" label="تاریخ پرداخت" rules={[{ required: true, message: 'الزامی' }]}><JDate /></Form.Item>
       </Form>
-      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>این مبلغ یکجا از حقوق همان ماه کم می‌شود.</p>
+      <p style={{ color: '#4a4a4a', fontSize: 12.5 }}>این مبلغ یک‌بار از اولین فیش قطعی‌نشده از ماه پرداخت به بعد کسر می‌شود.</p>
     </Modal>
   )
 }
@@ -268,7 +270,7 @@ export default function Personnel() {
   return (
     <>
       <Tabs destroyInactiveTabPane items={[
-        { key: 'list', label: 'پرسنل', children: <CrudSection key={version} title="پرسنل" url="/hr/employees" columns={columns} fields={employeeFields(branches, shifts)} initial={{ active: true, insured: true, children: 0, hireDate: todayIso() }} /> },
+        { key: 'list', label: 'پرسنل', children: <CrudSection key={version} title="پرسنل" url="/hr/employees" columns={columns} fields={employeeFields(branches, shifts)} initial={{ active: true, insured: true, foreigner: false, children: 0, hireDate: todayIso() }} /> },
         { key: 'leaves', label: 'همه‌ی مرخصی‌ها', children: <LeaveList /> },
         { key: 'advances', label: 'همه‌ی مساعده‌ها', children: <AdvanceList /> },
       ]} />

@@ -13,9 +13,9 @@ function Payslip({ id, onClose }) {
   const { data: i } = useFetch(id ? `/payroll/items/${id}` : null, [id])
   const Row = ({ label, value }) => <tr><td>{label}</td><td style={{ textAlign: 'left' }}>{money(value)}</td></tr>
   return (
-    <Modal open={!!id} onCancel={onClose} width={760} footer={<Space className="no-print"><PrintButton /><Button onClick={onClose}>بستن</Button></Space>}>
+    <Modal open={!!id} destroyOnClose onCancel={onClose} width={760} footer={<Space className="no-print"><PrintButton disabled={!i} /><Button onClick={onClose}>بستن</Button></Space>}>
       {i && (
-        <div className="print-area doc">
+        <div className="print-area doc payslip">
           <PrintHeader />
           <h2>فیش حقوقی {MONTHS[i.jalaliMonth - 1]} {faDigits(i.jalaliYear)}</h2>
           <div className="meta">
@@ -41,6 +41,8 @@ function Payslip({ id, onClose }) {
                 <Row label="حق مسکن" value={i.housing} />
                 <Row label="بن خواربار" value={i.food} />
                 <Row label="حق اولاد" value={i.child} />
+                <Row label="حق تأهل" value={i.marriageAllowance} />
+                <Row label="سنوات ماهانه" value={i.seniorityAllowance} />
                 <Row label="اضافه‌کاری" value={i.overtimeAmount} />
                 <Row label="تسویه مرخصی" value={i.leavePayout} />
                 {Number(i.bonus) > 0 && <Row label="عیدی و پاداش" value={i.bonus} />}
@@ -70,7 +72,7 @@ function Payslip({ id, onClose }) {
   )
 }
 
-const EDIT_ADDITIONS = [['baseSalary', 'حقوق پایه'], ['housing', 'حق مسکن'], ['food', 'بن خواربار'], ['child', 'حق اولاد'], ['overtimeAmount', 'مبلغ اضافه‌کاری'], ['leavePayout', 'تسویه مرخصی'],
+const EDIT_ADDITIONS = [['baseSalary', 'حقوق پایه'], ['housing', 'حق مسکن'], ['food', 'بن خواربار'], ['child', 'حق اولاد'], ['marriageAllowance', 'حق تأهل'], ['seniorityAllowance', 'سنوات ماهانه'], ['overtimeAmount', 'مبلغ اضافه‌کاری'], ['leavePayout', 'تسویه مرخصی'],
   ['bonus', 'عیدی و پاداش'], ['severance', 'سنوات'], ['otherAddition', 'سایر مزایا']]
 const EDIT_DEDUCTIONS = [['shortageAmount', 'مبلغ کسر کار'], ['insuranceEmployee', 'بیمه سهم کارمند'], ['tax', 'مالیات'], ['lunch', 'نهار'], ['otherDeduction', 'سایر کسورات']]
 
@@ -149,7 +151,7 @@ function Runs() {
   const itemColumns = [
     col('کد پرسنلی', 'code'), col('نام و نام خانوادگی', 'fullName'), col('کد ملی', 'nationalCode'), col('شماره حساب', 'accountNumber'), col('نام شعبه', 'branchName'),
     col('مجموع ساعت کاری', 'expectedMinutes', 'minutes'), col('برایند کار', 'resultMinutes', 'minutes'), col('اضافه‌کاری', 'overtimeMinutes', 'minutes'), col('کسر کار', 'shortageMinutes', 'minutes'), col('مرخصی', 'leaveMinutes', 'minutes'),
-    col('حقوق پایه', 'baseSalary', 'money'), col('مسکن', 'housing', 'money'), col('بن', 'food', 'money'), col('حق اولاد', 'child', 'money'), col('مبلغ اضافه‌کاری', 'overtimeAmount', 'money'), col('عیدی و پاداش', 'bonus', 'money'), col('سنوات', 'severance', 'money'), col('سایر مزایا', 'otherAddition', 'money'), col('تسویه مرخصی', 'leavePayout', 'money'), col('جمع مزایا', 'gross', 'money'),
+    col('حقوق پایه', 'baseSalary', 'money'), col('مسکن', 'housing', 'money'), col('بن', 'food', 'money'), col('حق اولاد', 'child', 'money'), col('حق تأهل', 'marriageAllowance', 'money'), col('سنوات ماهانه', 'seniorityAllowance', 'money'), col('مبلغ اضافه‌کاری', 'overtimeAmount', 'money'), col('عیدی و پاداش', 'bonus', 'money'), col('سنوات', 'severance', 'money'), col('سایر مزایا', 'otherAddition', 'money'), col('تسویه مرخصی', 'leavePayout', 'money'), col('جمع مزایا', 'gross', 'money'),
     col('مبلغ کسر کار', 'shortageAmount', 'money'), col('کسورات بیمه', 'insuranceEmployee', 'money'), col('مالیات', 'tax', 'money'), col('کسورات نهار', 'lunch', 'money'), col('مساعده', 'advance', 'money'), col('سایر کسورات', 'otherDeduction', 'money'), col('مانده پرداختی', 'net', 'money'),
     { title: 'دستی', dataIndex: 'manual', noExport: true, render: (m) => (m ? <Tag color="gold">دستی</Tag> : '') },
     { title: 'فیش', key: 's', noExport: true, render: (_, r) => (
@@ -189,11 +191,11 @@ function Runs() {
             <Button icon={<FileExcelOutlined />} onClick={exportBank}>فایل پرداخت گروهی بانک</Button>
             <Button icon={<FileExcelOutlined />} onClick={exportInsurance}>لیست بیمه</Button>
           </Space>
-          <DataTable title={`حقوق ${MONTHS[run.jalaliMonth - 1]} ${run.jalaliYear}`} columns={itemColumns} rows={items} loading={loading} onReload={reloadRun} />
+          <DataTable stickyScroll title={`حقوق ${MONTHS[run.jalaliMonth - 1]} ${run.jalaliYear}`} columns={itemColumns} rows={items} loading={loading} onReload={reloadRun} />
         </>
       )}
       <ItemEdit item={editing} onClose={(c) => { setEditing(null); if (c) { reload(); reloadRun() } }} />
-      <Payslip id={slip} onClose={() => setSlip(null)} />
+      {slip && <Payslip key={slip} id={slip} onClose={() => setSlip(null)} />}
       <PayModal run={paying} onClose={(c) => { setPaying(null); if (c) reload() }} />
     </>
   )
@@ -224,6 +226,8 @@ function Config() {
           <Form.Item name="housingAllowance" label="حق مسکن ماهانه"><MoneyInput /></Form.Item>
           <Form.Item name="foodAllowance" label="بن خواربار ماهانه"><MoneyInput /></Form.Item>
           <Form.Item name="childAllowance" label="حق اولاد برای هر فرزند"><MoneyInput /></Form.Item>
+          <Form.Item name="marriageAllowance" label="حق تأهل ماهانه (کارمند متأهل)"><MoneyInput /></Form.Item>
+          <Form.Item name="seniorityAllowance" label="سنوات ماهانه (همه کارکنان)"><MoneyInput /></Form.Item>
           <Form.Item name="insuranceEmployeeRate" label="نرخ بیمه سهم کارمند" extra="مثلاً 0.07"><QtyInput min={0} /></Form.Item>
           <Form.Item name="insuranceEmployerRate" label="نرخ بیمه سهم کارفرما" extra="مثلاً 0.23"><QtyInput min={0} /></Form.Item>
           <Form.Item name="insuranceCeiling" label="سقف مبنای بیمه"><MoneyInput /></Form.Item>

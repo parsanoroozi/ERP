@@ -6,6 +6,7 @@ import DataTable from './DataTable.jsx'
 import { api, openFile } from '../lib/api.js'
 import { useAction, useFetch } from '../lib/hooks.js'
 import { enDigits, faDigits, num } from '../lib/format.js'
+import { printDocument } from '../lib/print.js'
 
 const filterOption = (input, option) => String(option?.label ?? '').includes(input)
 
@@ -41,6 +42,13 @@ export function TimeInput({ value, onChange, style, ...rest }) {
 export const TimeField = ({ value, onChange, ...rest }) => <TimeInput value={value?.slice(0, 5)} onChange={(e) => onChange?.(e.target.value)} {...rest} />
 
 /** One form field from a short spec, so that simple screens stay short. */
+function LinkedSelect({ field, ...props }) {
+  const form = Form.useFormInstance()
+  const parent = Form.useWatch(field.dependsOn, form)
+  const options = field.options.filter(({ row }) => row[field.dependsOn] === parent)
+  return <SelectBox {...props} options={options} disabled={!parent} />
+}
+
 export function Field({ f }) {
   const rules = f.required ? [{ required: true, message: `${f.label} الزامی است` }] : undefined
   let input
@@ -51,7 +59,9 @@ export function Field({ f }) {
     case 'time': input = <TimeField />; break
     case 'switch': input = <Switch />; break
     case 'textarea': input = <Input.TextArea rows={2} />; break
-    case 'select': input = <SelectBox options={f.options} mode={f.mode} disabled={f.disabled} />; break
+    case 'select':
+      input = f.dependsOn ? <LinkedSelect field={f} /> : <SelectBox options={f.options} mode={f.mode} disabled={f.disabled} />
+      break
     case 'password': input = <Input.Password autoComplete="new-password" />; break
     default: input = <Input dir={f.ltr ? 'ltr' : undefined} />
   }
@@ -85,7 +95,11 @@ export function FormModal({ open, title, fields, initial, onClose, onSubmit, wid
   }
   return (
     <Modal open={open} title={title} width={width} onCancel={() => onClose(false)} onOk={submit} confirmLoading={saving} okText="ذخیره" cancelText="انصراف" destroyOnClose maskClosable={false}>
-      <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
+      <Form form={form} layout="vertical" style={{ marginTop: 12 }} onValuesChange={(changed) => {
+        for (const f of fields) {
+          if (f.dependsOn && f.dependsOn in changed) form.setFieldValue(f.name, null)
+        }
+      }}>
         <FieldGrid fields={fields} />
       </Form>
     </Modal>
@@ -93,7 +107,7 @@ export function FormModal({ open, title, fields, initial, onClose, onSubmit, wid
 }
 
 /** A whole list + add + edit screen for simple data. */
-export function CrudSection({ title, url, baseUrl, columns, fields, canEdit = true, canDelete = false, initial, toForm, rowKey, extra }) {
+export function CrudSection({ title, url, baseUrl, columns, fields, canEdit = true, canDelete = false, initial, toForm, toPayload, rowKey, extra }) {
   const { data, loading, reload } = useFetch(url)
   const [editing, setEditing] = useState(null)
   const run = useAction()
@@ -117,7 +131,10 @@ export function CrudSection({ title, url, baseUrl, columns, fields, canEdit = tr
         extra={<>{canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(initial || {})}>افزودن</Button>}{extra}</>} />
       <FormModal open={!!editing} title={editing?.id ? `ویرایش ${title}` : `افزودن ${title}`} fields={fields} initial={editing}
         onClose={(changed) => { setEditing(null); if (changed) reload() }}
-        onSubmit={(v) => (editing?.id ? api.put(`${base}/${editing.id}`, { ...v, version: editing.version }) : api.post(base, v))} />
+        onSubmit={(values) => {
+          const v = toPayload ? toPayload(values) : values
+          return editing?.id ? api.put(`${base}/${editing.id}`, { ...v, version: editing.version }) : api.post(base, v)
+        }} />
     </>
   )
 }
@@ -166,7 +183,7 @@ export function Stat({ label, value, unit = 'ریال', onClick, color, icon }) 
   )
 }
 
-export const PrintButton = () => <Button icon={<PrinterOutlined />} onClick={() => window.print()} className="no-print">چاپ</Button>
+export const PrintButton = ({ disabled = false }) => <Button disabled={disabled} icon={<PrinterOutlined />} onClick={(event) => printDocument(event.currentTarget)} className="no-print">چاپ</Button>
 
 export const StatusTag = ({ value, map, colors }) => <Tag color={colors?.[value]}>{map[value] ?? value}</Tag>
 

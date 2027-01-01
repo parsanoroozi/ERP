@@ -1,0 +1,59 @@
+name: Deploy to Server
+
+# Only the `deploy` branch goes to the server. `master` and `Dev` never trigger this.
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # site = personnel, payroll and customer/supplier management
+      - name: Build jar
+        run: |
+          chmod +x scripts/build.sh
+          scripts/build.sh site
+
+      - name: Deploy to server
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_HOST_KEY: ${{ secrets.SERVER_HOST_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SERVER_HOST_KEY" > ~/.ssh/known_hosts
+
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p $SERVER_PORT -o StrictHostKeyChecking=yes -o ConnectTimeout=20"
+
+          ssh $SSH_OPTS "$SERVER_USER@$SERVER_HOST" "mkdir -p ~/erp-upload"
+          scp -P "$SERVER_PORT" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            backend/target/erp-backend-1.0.0.jar \
+            "$SERVER_USER@$SERVER_HOST:erp-upload/erp-backend-1.0.0.jar"
+          ssh $SSH_OPTS "$SERVER_USER@$SERVER_HOST" "sudo /usr/local/bin/erp-deploy"

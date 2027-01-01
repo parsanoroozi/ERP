@@ -5,6 +5,7 @@ import { CrudSection, FormModal } from '../components/Fields.jsx'
 import { api } from '../lib/api.js'
 import { useAction, useFetch, useOptions, usePerm } from '../lib/hooks.js'
 import { LABELS, WEEKDAYS, optionsOf } from '../lib/format.js'
+import { LIMITED, SITE, HR_SETTINGS_TABS, SITE_SETTINGS_TABS } from '../lib/demo.js'
 import { CompanyProfile, ExcelImport, FiscalYears, Products } from './SettingsExtra.jsx'
 
 const LOOKUP_CATEGORIES = { TRANSPORT: 'نوع حمل', OPERATOR: 'اپراتور تولید', LINE: 'خط تولید', COLOR: 'رنگ', SIZE: 'سایز' }
@@ -135,8 +136,8 @@ export default function Settings() {
       { key: 'company', label: 'مشخصات شرکت و لوگو', children: <CompanyProfile /> },
       { key: 'settings', label: 'تنظیمات', children: <SystemSettings /> },
     )
-    if (perm.admin) list.push({ key: 'import', label: 'ورود از اکسل', children: <ExcelImport /> })
-    return list
+    if (perm.admin) list.push({ key: 'import', label: 'ورود از اکسل', children: <ExcelImport kinds={LIMITED ? ['employees'] : undefined} /> })
+    return LIMITED ? (SITE ? SITE_SETTINGS_TABS : HR_SETTINGS_TABS).map((key) => list.find((tab) => tab.key === key)).filter(Boolean) : list
   }, [perm.finance, perm.admin, stockEdit])
   return (
     <>
